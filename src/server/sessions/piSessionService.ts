@@ -1274,6 +1274,16 @@ export class PiSessionService implements SessionRouteService {
   private sessionLifecycleRevision = 0;
   private readonly selfArchiveOperations = new Set<Promise<void>>();
   private selfArchiveStopped = false;
+  /**
+   * Host-owned one-shot runs (plugin `run()`, e.g. scheduled tasks) release
+   * their runtime once the initial turn has settled and nothing else needs it;
+   * see scheduleOneShotRelease. Keyed by the runtime's session object: a later
+   * on-demand re-host of the same transcript is ordinary user hosting.
+   */
+  private readonly oneShotReleases = new WeakMap<PiAgentSession, { sessionId: string; armed: boolean; userMessages: number }>();
+  private readonly oneShotReleaseScheduled = new WeakSet<PiAgentSession>();
+  private readonly oneShotReleaseOperations = new Set<Promise<void>>();
+  private oneShotReleaseStopped = false;
   private readonly onSessionArchived: PiSessionServiceDependencies["onSessionArchived"];
   private readonly snapshotMessageCounts = new WeakMap<readonly unknown[], number>();
   private readonly pendingPromptEchoes = new WeakMap<PiAgentSession, { userIndex: number; message: ReturnType<typeof userMessage> }[]>();
@@ -1568,6 +1578,8 @@ export class PiSessionService implements SessionRouteService {
     for (const session of this.subsessionDeliveryTimers.keys()) this.clearSubsessionDelivery(session);
     this.selfArchiveStopped = true;
     await Promise.all(this.selfArchiveOperations);
+    this.oneShotReleaseStopped = true;
+    await Promise.all(this.oneShotReleaseOperations);
     this.mcpAuthFlows.dispose();
     this.unreadPublicationStopped = true;
     this.clearUnreadPublicationRetry();
@@ -1848,6 +1860,12 @@ export class PiSessionService implements SessionRouteService {
       // Publication transfers lifetime ownership to normal hosting. Plugin
       // cancellation after this point must not abort this or later user work.
       const completion = promptText === undefined ? Promise.resolve() : this.submitInitialRunPrompt(session, promptText);
+      // A prompted run is hosted for its initial turn only. Once that turn has
+      // settled, the runtime (and every stdio MCP server it started) is released
+      // like a user `stop`: the transcript stays listed and reopens on demand,
+      // and the completed run's unread entry survives (see closeActive). A
+      // prompt-less create() is a companion session and keeps normal hosting.
+      if (promptText !== undefined) this.trackOneShotRelease(session, completion);
       return Object.freeze({ id: created.id, completion, ...settings });
     } catch (error) {
       try {
@@ -5276,7 +5294,11 @@ export class PiSessionService implements SessionRouteService {
         this.assistantStreamIds.delete(session);
       }
       this.publishActivityForEvent(session, event);
-      if (eventType === "message_start" && getString(message, "role") === "user") this.suggestedInputs.delete(session.sessionId);
+      if (eventType === "message_start" && getString(message, "role") === "user") {
+        this.suggestedInputs.delete(session.sessionId);
+        this.observeOneShotUserMessage(session);
+      }
+      if (eventType === "agent_settled") this.scheduleOneShotRelease(session);
       if (eventType === "agent_end") this.abortRunScopedExtensionDialogs(session.sessionId);
       if (eventType === "compaction_end") {
         if (getString(event, "reason") === "manual") this.manualCompactionEnded.add(session);
@@ -5369,6 +5391,72 @@ export class PiSessionService implements SessionRouteService {
         this.selfArchiveOperations.delete(operation);
       });
       this.selfArchiveOperations.add(operation);
+    }, 0);
+  }
+
+  private trackOneShotRelease(session: PiAgentSession, completion: Promise<void>): void {
+    this.oneShotReleases.set(session, { sessionId: session.sessionId, armed: false, userMessages: 0 });
+    // Arm on settlement of the initial turn, success or failure alike. The
+    // caller still owns `completion` itself; this branch only observes it.
+    const arm = (): void => {
+      const release = this.oneShotReleases.get(session);
+      if (release === undefined) return;
+      release.armed = true;
+      this.scheduleOneShotRelease(session);
+    };
+    void completion.then(arm, arm);
+  }
+
+  /**
+   * A user message beyond the initial prompt means someone took the
+   * conversation over (a queued follow-up during the run, or a prompt sent
+   * after it settled but before release fired). From then on the session is
+   * ordinary user hosting and is never auto-released.
+   */
+  private observeOneShotUserMessage(session: PiAgentSession): void {
+    const release = this.oneShotReleases.get(session);
+    if (release === undefined) return;
+    release.userMessages += 1;
+    if (release.armed || release.userMessages > 1) this.oneShotReleases.delete(session);
+  }
+
+  /**
+   * Release an idle one-shot runtime. Rechecked at every idle boundary
+   * (agent_settled, host prompt receipt release) because the run may still be
+   * busy when its initial turn settles: queued work, a parked extension dialog,
+   * or a tracked subsession it spawned all keep the runtime until they finish.
+   * An agent-requested archive_self wins over release; archival closes the
+   * runtime itself.
+   */
+  private scheduleOneShotRelease(session: PiAgentSession): void {
+    if (this.oneShotReleaseStopped) return;
+    if (this.oneShotReleases.get(session)?.armed !== true || this.oneShotReleaseScheduled.has(session)) return;
+    this.oneShotReleaseScheduled.add(session);
+    // Leave the SDK event stack and let the host prompt receipt release before
+    // closing the runtime. A still-held receipt rechecks in endSessionEntryMutation.
+    setTimeout(() => {
+      this.oneShotReleaseScheduled.delete(session);
+      const release = this.oneShotReleases.get(session);
+      if (this.oneShotReleaseStopped || release?.armed !== true) return;
+      if (!this.isCurrentActiveSession(session) || release.sessionId !== session.sessionId) {
+        this.oneShotReleases.delete(session);
+        return;
+      }
+      if (this.selfArchiveRequests.has(session) || this.archivingSessionIds.has(session.sessionId)) return;
+      if (this.isSessionEntryMutationActive(session) || this.pendingSessionOpenPromises(session.sessionId).length > 0) return;
+      if (this.hasActiveWork(session) || this.pendingExtensionDialogStore.pendingDialogs(session.sessionId).length > 0) return;
+      if (this.workingSubsessionIds(session.sessionId).length > 0) return;
+      this.oneShotReleases.delete(session);
+      // Record the completion as unread before closeActive forgets the
+      // runtime's activity latch; the durable unread entry outlives the runtime.
+      this.observeUnreadActivityState(session);
+      this.logger.info({ sessionId: session.sessionId }, "releasing idle one-shot session runtime");
+      const operation = this.closeActive(session.sessionId).catch((error: unknown) => {
+        this.logger.info({ sessionId: session.sessionId, error: errorMessage(error) }, "could not release idle one-shot session runtime");
+      }).finally(() => {
+        this.oneShotReleaseOperations.delete(operation);
+      });
+      this.oneShotReleaseOperations.add(operation);
     }, 0);
   }
 
@@ -5675,6 +5763,7 @@ export class PiSessionService implements SessionRouteService {
     this.observeUnreadActivityState(session);
     if (remaining <= 0 && !this.subsessionDeliveringParents.has(session)) this.scheduleSubsessionDelivery(session);
     if (remaining <= 0) this.scheduleSelfArchive(session);
+    if (remaining <= 0) this.scheduleOneShotRelease(session);
   }
 
   private isSessionEntryMutationActive(session: PiAgentSession, ignoredReceipts = 0): boolean {

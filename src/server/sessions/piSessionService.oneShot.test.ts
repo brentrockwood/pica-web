@@ -1,7 +1,11 @@
 import { setImmediate } from "node:timers/promises";
-import { describe, expect, it, vi } from "vitest";
+import { resolve } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SessionManager } from "../../piSdk.js";
 import type { ClientThinkingLevel } from "../types.js";
+import { PendingExtensionDialogStore } from "./pendingExtensionDialogStore.js";
 import { PiSessionService, type PiSessionRuntime } from "./piSessionService.js";
+import { SessionUnreadStore } from "./sessionUnreadStore.js";
 import {
   CapturingSessionEventHub,
   createTestModelRuntime,
@@ -457,5 +461,119 @@ describe("PiSessionService host-owned one-shot runs", () => {
     expect(service.activeCount()).toBe(0);
     expect(hub.globalEvents.some((event) => event.type === "session.created")).toBe(false);
     await service.dispose();
+  });
+});
+
+describe("PiSessionService one-shot runtime release", () => {
+  const cwd = resolve("/workspace");
+  const ref = { id: "session-1", cwd };
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  function fixture(options: { archive?: () => Promise<{ sessionId: string; cwd: string; archivedAt: string }> } = {}) {
+    const prompt = deferred();
+    const manager = SessionManager.inMemory(cwd, { id: ref.id });
+    const fake = fakeRuntime(ref.id, { sessionManager: manager, prompt: () => prompt.promise });
+    const hub = new CapturingSessionEventHub();
+    const dialogs = new PendingExtensionDialogStore();
+    const unreadStore = new SessionUnreadStore({ createCatalogId: () => "catalog-test" });
+    const service = new PiSessionService(hub, {
+      agentDir: TEST_AGENT_DIR, modelRuntime: testModelRuntime, createAgentRuntime: runtimeCreator(fake.runtime),
+      sessionManager: sessionGateway([sessionRecord(ref.id, cwd)]),
+      archiveStore: { ...emptyArchiveStore(), ...(options.archive === undefined ? {} : { archive: options.archive }) },
+      pendingExtensionDialogStore: dialogs, unreadStore, heartbeatIntervalMs: 60_000,
+    });
+    // Emulate the SDK's run: streaming publishes the unread activity latch;
+    // settlement marks the completion unread before the prompt promise returns.
+    const runInitialTurn = () => {
+      fake.emit({ type: "message_start", message: { role: "user" } });
+      fake.session.isStreaming = true;
+      fake.emit({ type: "agent_start" });
+      fake.session.isStreaming = false;
+      fake.emit({ type: "agent_settled" });
+    };
+    return { service, fake, hub, dialogs, manager, prompt, runInitialTurn };
+  }
+
+  it("releases the runtime once the initial turn settles and keeps the listed transcript and its unread entry", async () => {
+    const f = fixture();
+    try {
+      const run = await f.service.startOneShotRun(cwd, "Scheduled work", new AbortController().signal);
+      f.runInitialTurn();
+      await vi.runOnlyPendingTimersAsync();
+      // The host prompt receipt is still held: settlement alone must not release.
+      expect(f.service.activeCount()).toBe(1);
+      f.prompt.resolve();
+      await run.completion;
+      await vi.runOnlyPendingTimersAsync();
+      expect(f.service.activeCount()).toBe(0);
+      await vi.waitFor(() => { expect(f.fake.calls.dispose).toBe(1); });
+      expect((await f.service.unreadCatalog()).sessions).toMatchObject([{ sessionId: ref.id, cwd }]);
+      const listed = await f.service.list(cwd);
+      expect(listed.map((session) => session.id)).toEqual([ref.id]);
+      expect(listed[0]?.archived).not.toBe(true);
+      expect(f.hub.globalEvents.filter((event) => event.type === "session.created")).toHaveLength(1);
+    } finally { f.prompt.resolve(); await f.service.dispose(); }
+  });
+
+  it.each(["queued-work", "pending-dialog"] as const)("waits for %s after the initial turn, then releases at the next idle boundary", async (reason) => {
+    const f = fixture();
+    try {
+      const run = await f.service.startOneShotRun(cwd, "Scheduled work", new AbortController().signal);
+      f.runInitialTurn();
+      let dialogId: string | undefined;
+      if (reason === "queued-work") f.fake.session.pendingMessageCount = 1;
+      else dialogId = f.dialogs.open({ sessionId: ref.id, kind: "confirm", title: "Continue?", runScoped: false }).dialogId;
+      f.prompt.resolve();
+      await run.completion;
+      await vi.runOnlyPendingTimersAsync();
+      expect(f.service.activeCount()).toBe(1);
+      expect(f.fake.calls.dispose).toBe(0);
+
+      if (reason === "queued-work") f.fake.session.pendingMessageCount = 0;
+      else if (dialogId !== undefined) f.dialogs.answer(ref.id, dialogId, true);
+      f.fake.emit({ type: "agent_settled" });
+      await vi.runOnlyPendingTimersAsync();
+      expect(f.service.activeCount()).toBe(0);
+      await vi.waitFor(() => { expect(f.fake.calls.dispose).toBe(1); });
+    } finally { f.prompt.resolve(); await f.service.dispose(); }
+  });
+
+  it("keeps hosting once a second user message takes the conversation over", async () => {
+    const f = fixture();
+    try {
+      const run = await f.service.startOneShotRun(cwd, "Scheduled work", new AbortController().signal);
+      f.runInitialTurn();
+      f.prompt.resolve();
+      await run.completion;
+      f.fake.emit({ type: "message_start", message: { role: "user" } });
+      f.fake.emit({ type: "agent_settled" });
+      await vi.runOnlyPendingTimersAsync();
+      expect(f.service.activeCount()).toBe(1);
+      expect(f.fake.calls.dispose).toBe(0);
+    } finally { f.prompt.resolve(); await f.service.dispose(); }
+  });
+
+  it("defers to a settled archive_self request instead of releasing first", async () => {
+    const archive = vi.fn(() => Promise.resolve({ sessionId: ref.id, cwd, archivedAt: "2026-01-03T00:00:00Z" }));
+    const f = fixture({ archive });
+    const resultMessage = {
+      role: "toolResult" as const, toolCallId: "archive-call", toolName: "archive_self", isError: false,
+      content: [{ type: "text" as const, text: "Archival requested" }], details: { archiveSelf: true }, timestamp: 0,
+    };
+    try {
+      const run = await f.service.startOneShotRun(cwd, "Scheduled work", new AbortController().signal);
+      f.fake.emit({ type: "message_start", message: { role: "user" } });
+      f.fake.emit({ type: "message_end", message: resultMessage });
+      f.manager.appendMessage(resultMessage);
+      f.fake.emit({ type: "turn_end" });
+      f.fake.emit({ type: "agent_settled" });
+      f.prompt.resolve();
+      await run.completion;
+      await vi.runOnlyPendingTimersAsync();
+      await vi.waitFor(() => { expect(archive).toHaveBeenCalledOnce(); });
+      expect(f.service.activeCount()).toBe(0);
+      await vi.waitFor(() => { expect(f.fake.calls.dispose).toBe(1); });
+    } finally { f.prompt.resolve(); await f.service.dispose(); }
   });
 });

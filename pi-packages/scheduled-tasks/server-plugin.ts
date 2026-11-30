@@ -60,6 +60,8 @@ export function activateTasks(context: ServerPluginActivationContextV5, now: () 
           // The scheduler retries only typed pre-prompt rejections, never ambiguous failures.
           const run = await sessions.run({ projectId: execution.task.projectId, workspaceId: execution.task.workspaceId, prompt, ...settings });
           // Initial-turn completion is deliberately NOT an execution outcome.
+          // The host releases the idle runtime after it settles; the report
+          // still comes only from the agent's scheduled_tasks_report call.
           void run.completion.catch(logError);
           return { sessionId: run.sessionId,
             ...(run.model === undefined ? {} : { model: run.model }),
