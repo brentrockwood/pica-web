@@ -26,15 +26,15 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Install browser engines
-        run: npx playwright install --with-deps chromium firefox webkit
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
 
       - name: Check browser surface contracts
         run: npm run test:browser
 
       - name: Save browser failure traces
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: browser-surface-failures
           path: test-results/
@@ -119,9 +119,11 @@ jobs:
 
       # Registry installs and native PTY checks belong to the main/manual delivery
       # gate, not every PR. publish.yml also runs this before publication.
-      - name: Smoke test npm 12 global package install (main/manual)
+      - name: Smoke test npm global and locked package installs (main/manual)
         if: github.event_name != 'pull_request'
-        run: npm run smoke:package-install
+        run: |
+          npm run smoke:package-install
+          npm run smoke:package-install -- --locked
 
       - name: Setup Bun for runtime interoperability (main/manual)
         if: github.event_name != 'pull_request'

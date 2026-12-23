@@ -1,14 +1,13 @@
 import { html, nothing, type TemplateResult } from "lit";
-import { resolveAppUrl } from "../appUrl";
+import { sessionLinkUrl } from "../route";
 import { stripTerminalFormatting } from "../formatting/terminalText";
 import { sessionMessagePresentation } from "../chatSessionMessages";
 import { localizedArgumentSummary, localizedChatText } from "../localizedChatPresentation";
 import { chatTranscriptMessages as messages } from "../chatTranscriptMessages";
 import { live } from "lit/directives/live.js";
 import { cache } from "lit/directives/cache.js";
-import { MessageActionsMenu } from "./chat/MessageActionsMenu";
+import "./chat/MessageActionsMenu";
 import { renderMessageFrame } from "./chat/MessageFrame";
-import { renderSessionWarningIcon } from "./shared";
 import { chatToolOutputLabel, chatMessageGroupClassName, chatMessageGroupLabel, localizedChatGroupSummary } from "./chat/transcriptLabels";
 import { interventionRequestText } from "../chatInterventions";
 import { chatMessageHasHeader, summarizeChatGroup, type ChatDisplayGroup, type ChatGroup } from "../chatGroups";
@@ -51,12 +50,8 @@ export interface TranscriptRenderContext {
     isOpen: (key: string, defaultOpen: boolean) => boolean;
     toggle: (key: string, event: Event, defaultOpen: boolean) => void;
   };
-  metadata: {
-    timestamp: (message: ChatLine) => string | undefined;
-    expandedKey: string | undefined;
-    label: (message: ChatLine) => string;
-    expand: (key: string | undefined) => void;
-  };
+  metadataLabel: (message: ChatLine) => string;
+  messageTimestamp: (message: ChatLine) => string | undefined;
   actions: ChatMessageActionController;
   openQuestionId: () => string | undefined;
   questionOutcomes: ReadonlyMap<string, AskUserOutcome[]>;
@@ -72,10 +67,11 @@ export function renderMessage(context: TranscriptRenderContext, message: ChatLin
     const toolOnly = isToolExecutionOnlyMessage(message);
     const hasHeader = chatMessageHasHeader(message);
     const shellClass = toolOnly ? "msg tool-execution-shell" : "msg ask-user-record-shell";
+    const requestClass = message.parts.every((part) => part.type === "askUserQuestion") ? " ask-user-request-shell" : "";
     const conversationClass = hasHeader && (message.role === "user" || message.role === "assistant") ? " conversation-message conversation-layout chat-message" : "";
     const body = html`${conversationClass !== "" ? renderMessageTimestamp(context, message) : nothing}${message.parts.map((part, partIndex) => renderPart(context, part, message, index, partIndex))}`;
     return html`
-      <article class=${`${hasHeader ? `msg ${message.role}${conversationClass}` : shellClass} ui-transcript-surface`} data-speaker=${conversationClass !== "" ? message.role : nothing} data-index=${index} data-scroll-anchor-id=${context.anchors.message(index, message) ?? nothing}>
+      <article class=${`${hasHeader ? `msg ${message.role}${conversationClass}${requestClass}` : shellClass} ui-transcript-surface`} data-speaker=${conversationClass !== "" ? message.role : nothing} data-index=${index} data-scroll-anchor-id=${context.anchors.message(index, message) ?? nothing}>
         ${conversationClass === "" ? renderMessageTimestamp(context, message) : nothing}
         ${hasHeader ? renderFramedMessage(context, message, String(index), index, entryActionHeaders, body, {
           actionPlacement: conversationClass !== "" ? "corner" : "header", conversation: conversationClass !== "",
@@ -197,7 +193,6 @@ function renderFramedMessage(context: TranscriptRenderContext, message: ChatLine
     heading: options.label ?? renderMessageHeading(context, message),
     ...(body === undefined ? {} : { body }),
     actions: renderMessageMenu(context, message, key, index, entryActionHeaders),
-    metadata: renderMessageMetadata(context, message, key),
   });
 }
 
@@ -207,8 +202,7 @@ function renderMessageHeading(context: TranscriptRenderContext, message: ChatLin
   const presentation = part?.type === "customMessage" ? sessionMessagePresentation(part.customType, part.content, part.details) : undefined;
   if (presentation !== undefined) {
     const sender = presentation.sendingSessionId;
-    // Session-only links resolve the sender's workspace on the original machine.
-    const href = resolveAppUrl(`?${new URLSearchParams({ machine: context.machineId, session: sender, view: "chat" })}`);
+    const href = sessionLinkUrl(context.machineId, sender);
     return html`${messages.rich("sessionMessage", {
       sender, link: (chunks) => html`<a class="system-message-sender" href=${href}><bdi>${chunks}</bdi></a>`,
     })}`;
@@ -217,30 +211,26 @@ function renderMessageHeading(context: TranscriptRenderContext, message: ChatLin
 }
 
 function renderMessageMenu(context: TranscriptRenderContext, message: ChatLine, key: string, index: number, entryActionHeaders: ReadonlySet<ChatLine>) {
-    const meta = context.metadata.label(message);
-    const expanded = context.metadata.expandedKey === key;
-    const detailId = `message-meta-${key}`;
-    return html`
-        <pi-message-actions-menu>
-          <div class="msg-actions-strip">
-            ${renderMessageActions(context, message, key, context.messages[index - context.messageStart] ?? message, entryActionHeaders.has(message))}
-            <button type="button" class="msg-meta ui-button ui-button--icon ui-button--small" title=${meta} aria-label=${messages.t("information")} aria-controls=${detailId} aria-expanded=${String(expanded)} @click=${(event: MouseEvent) => {
-              context.metadata.expand(expanded ? undefined : key);
-              const menu = event.currentTarget instanceof HTMLElement ? event.currentTarget.closest("pi-message-actions-menu") : null;
-              if (menu instanceof MessageActionsMenu) menu.close();
-            }}>${renderSessionWarningIcon("info", "msg-info-icon")}</button>
-          </div>
-        </pi-message-actions-menu>
-    `;
-  }
+  const actions = renderMessageActions(context, message, key, context.messages[index - context.messageStart] ?? message, entryActionHeaders.has(message));
+  return html`
+    <pi-message-actions-menu>
+      <div class="msg-actions-panel">
+        <div class="msg-meta-details chat-message-meta">${context.metadataLabel(message)}</div>
+        ${actions === null ? nothing : html`<div class="msg-actions-strip">${actions}</div>`}
+      </div>
+    </pi-message-actions-menu>
+  `;
+}
 
 function renderMessageTimestamp(context: TranscriptRenderContext, message: ChatLine) {
-  const timestamp = context.metadata.timestamp(message);
+  const timestamp = context.messageTimestamp(message);
   return timestamp === undefined ? nothing : html`<time class="msg-timestamp" datetime=${message.meta?.timestamp ?? nothing}>${timestamp}</time>`;
 }
 
-function renderMessageMetadata(context: TranscriptRenderContext, message: ChatLine, key: string) {
-  return html`<div id=${`message-meta-${key}`} class="msg-meta-details chat-message-meta message-frame-meta" ?hidden=${context.metadata.expandedKey !== key}>${context.metadata.label(message)}</div>`;
+function renderTranscriptMarkdown(context: TranscriptRenderContext, text: string, intentKey: string): TemplateResult {
+  return html`<formatted-text class="part" .imagesEnabled=${context.behaviors.loadImages} .codeBlocks=${context.behaviors.codeBlocks}
+    .intentKey=${intentKey} .contentRendering=${context.contentRendering} .machineId=${context.machineId}
+    .workspaceContext=${context.workspaceContext} .text=${text}></formatted-text>`;
 }
 
 export function renderPart(context: TranscriptRenderContext, part: ChatPart, message: ChatLine, messageIndex: number, partIndex: number): TemplateResult | null {
@@ -268,7 +258,7 @@ export function renderPart(context: TranscriptRenderContext, part: ChatPart, mes
       }
       if (part.presentation !== undefined && part.presentation.kind !== "bash" && part.presentation.kind !== "liveShell") return html`<div class="part generated-text" dir="auto">${text}</div>`;
       if (message.role === "bash") return html`<pre class="part shell-output">${text}</pre>`;
-      return html`<formatted-text .imagesEnabled=${context.behaviors.loadImages} .codeBlocks=${context.behaviors.codeBlocks} .intentKey=${intentKey} class="part" .contentRendering=${context.contentRendering} .machineId=${context.machineId} .workspaceContext=${context.workspaceContext} .text=${text}></formatted-text>`;
+      return renderTranscriptMarkdown(context, text, intentKey);
     }
     if (part.type === "skillInvocation") {
       const key = `skill:${intentKey}`;
@@ -289,14 +279,21 @@ export function renderPart(context: TranscriptRenderContext, part: ChatPart, mes
     `;
     if (part.type === "askUserQuestion") {
       const open = context.openQuestionId() === part.ask.askId;
-      return html`<ask-user-card
-        class=${open ? "part open-question-card" : "part closed-question-card"}
-        .ask=${part.ask} .open=${open}
-        .outcomes=${context.questionOutcomes.get(part.ask.askId) ?? []}
-        .draftSessionId=${context.askDraftSessionId}
-        .onSubmit=${open ? context.onSubmitAsk : undefined}
-        .onActionsChange=${open ? context.onQuestionActionsChange : undefined}
-      ></ask-user-card>`;
+      return html`
+        <div class="part ask-user-request">
+          ${part.ask.context === undefined ? nothing : html`
+            <div class="transcript-content">${renderTranscriptMarkdown(context, part.ask.context, `${intentKey}:ask-context`)}</div>
+          `}
+          <ask-user-card
+            class=${open ? "open-question-card" : "closed-question-card"}
+            .ask=${part.ask} .open=${open}
+            .outcomes=${context.questionOutcomes.get(part.ask.askId) ?? []}
+            .draftSessionId=${context.askDraftSessionId}
+            .onSubmit=${open ? context.onSubmitAsk : undefined}
+            .onActionsChange=${open ? context.onQuestionActionsChange : undefined}
+          ></ask-user-card>
+        </div>
+      `;
     }
     if (part.type === "askUserRecord") return html`
       <ask-user-card

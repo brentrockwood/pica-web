@@ -3,12 +3,13 @@ import type { PiWebConfigValues } from "./apiTypes.js";
 /** Core file settings and the environment syntax accepted for their top-level inputs. */
 export const PI_WEB_CONFIG_DEFINITIONS = {
   installationName: "string", host: "string", port: "number", allowedHosts: "allowedHosts", hostAccess: "json",
+  logLevel: "string", httpAccessLog: "boolean",
   shortcuts: "json", defaultTheme: "json", defaultLocalization: "json",
   defaultStreamingBehavior: "string", quietMode: "boolean", showMessageTimestamps: "boolean", plugins: "json",
   basePaths: "json", pathAccess: "json", uploads: "json", attachments: "json",
-  maxUploadBytes: "number", sessionArchive: "json",
+  maxUploadBytes: "number", sessionArchive: "json", defaultWorktreeFolder: "string",
   spawnSessions: "boolean", sessionMessages: "boolean", crossProjectSessionMessages: "boolean", subsessions: "boolean", askUser: "boolean",
-  environmentFacts: "boolean", extensionDialogsTimeoutMs: "number",
+  environmentFacts: "boolean", extensionDialogsTimeoutMs: "number", sessionIdleEvictionMs: "number",
 } as const satisfies Record<Exclude<keyof PiWebConfigValues, "agent">, string>;
 
 /** Add fields here when container schemas grow: resolution, enforcement and resets share this list. */
@@ -16,7 +17,7 @@ const PI_WEB_CONFIG_NAMESPACES = {
   defaultLocalization: ["language", "formatLocale", "timeZone", "hourCycle"],
   uploads: ["defaultFolder"],
   attachments: ["defaultFolder"],
-  sessionArchive: ["directory"],
+  sessionArchive: ["directory", "root"],
   pathAccess: ["allowedPaths"],
 } as const satisfies { [Key in keyof PiWebConfigValues]?: readonly (keyof NonNullable<PiWebConfigValues[Key]>)[] };
 

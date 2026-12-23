@@ -32,12 +32,22 @@ Known runtime-read asset owners include the Docker tests under `src/docker/`, `s
 Run the completion checks once against the final changes before committing or handing off a completed code batch. If relevant files change afterward, rerun the affected checks; committing alone does not invalidate an earlier result. For TypeScript code changes, run the relevant tests, lint only the changed TypeScript files, and use the cached whole-project typecheck:
 
 ```sh
-npm exec -- eslint src/shared/themePreference.ts src/shared/themePreference.test.ts
+npm exec -- oxlint src/shared/themePreference.ts src/shared/themePreference.test.ts
 npm run typecheck:cached
 git diff --check
 ```
 
-The first cached typecheck still pays for a full check; subsequent runs reuse `node_modules/.cache/pi-web/typecheck.tsbuildinfo`. Scoped ESLint is type-aware and still loads the TypeScript project, so it belongs at a meaningful checkpoint rather than after every keystroke. Focused tests/watch mode are the innermost loop.
+The first cached typecheck still pays for a full check; subsequent runs reuse the per-area build info under `node_modules/.cache/pi-web/typecheck/`. Scoped Oxlint is type-aware and still loads the TypeScript project for each area the files belong to, so it belongs at a meaningful checkpoint rather than after every keystroke. Focused tests/watch mode are the innermost loop.
+
+### Type-checking areas
+
+Type-aware checks hold a whole TypeScript program in memory. To keep them runnable on small machines and CI runners, the root `tsconfig.json` is a solution that references smaller area projects under `tsconfig/`: production code and tests for the client, server, and plugins, plus build and browser-fixture tooling. Shared compiler options live in `tsconfig.base.json`.
+
+`npm run typecheck` and `npm run lint` run one process per area, so peak memory follows the largest area rather than the whole repository. Type checking uses TypeScript 7 with two checkers per area. Linting uses Oxlint with type-aware rules, configured in `.oxlintrc.json`. Rules from Oxlint's nursery tier, such as `typescript/no-unnecessary-condition`, are experimental and can report false positives; disable such a report with an `oxlint-disable-next-line` comment that explains why.
+
+TypeScript 7 has no programmatic API. It is installed as `@typescript/native`, and the `typescript` dependency is an alias for `@typescript/typescript6`, which provides the TypeScript 6 API to build scripts and tests. Both packages install a `tsc` executable and npm may link either, so package scripts run TypeScript 7 through `node scripts/tsc.mjs`.
+
+Every checked file must belong to an area. When adding a source directory outside the existing ones, add it to the matching area, or add a new area and reference it from `tsconfig.json`. If one area grows much larger than the others, split it the same way.
 
 Documentation/comment-only changes need link/path review, relevant documentation or asset tests, and `git diff --check`; they do not need a local typecheck or whole-project lint. Use [testing policy](testing.md#choose-the-smallest-useful-boundary) to choose the smallest boundary that proves the behavior.
 
@@ -45,9 +55,9 @@ Documentation/comment-only changes need link/path review, relevant documentation
 
 `package.json` owns development startup commands and prerequisites. Run services through npm so their standard `pre<script>`, main script, and `post<script>` lifecycle steps execute in order. A failing prerequisite prevents that service from starting; post hooks are normal completion steps, not guaranteed shutdown cleanup.
 
-- `npm run dev` supervises watched sessiond, web/API, and client services.
+- `npm run dev` clears the previous plugin-build readiness marker before starting watched sessiond, web/API, and client services. Sessiond waits for the new web-owned build.
 - `npm run dev:ui` supervises web/API and client services without owning sessiond.
-- Split native and Docker services use `start:sessiond` for the non-watched daemon and `dev:ui` for the UI group.
+- Split native and Docker services use `start:sessiond` for the non-watched daemon and `dev:ui` for the UI group. If you start these manually and web is starting too, wait for the web API to be ready before starting sessiond. The marker indicates a completed build, not that no rebuild is about to start.
 
 Existing native development service definitions continue to work but retain their shell-based grouping until reinstalled. To adopt shared supervision, run `pi-web install --dev` once from the updated checkout, including the same `--config <path>` option if the services use a custom config file. Reinstalling services interrupts active sessions and terminals. Native update/restart commands do not rewrite definitions; `pi-web doctor` identifies outdated definitions and recommends reinstalling them. Docker updates recreate them through the normal update flow.
 
@@ -60,13 +70,13 @@ Docker's `pi-web-npm` wrapper selects the image's Node/npm for startup tooling. 
 For popup, modal, or conversation-boundary changes, run the isolated component browser suite:
 
 ```sh
-npx playwright install chromium firefox webkit
+npx playwright install chromium
 npm run test:browser
 ```
 
-On Linux, browser system libraries may also be needed; Playwright documents missing dependencies when a browser cannot launch. CI installs them with `npx playwright install --with-deps chromium firefox webkit`.
+On Linux, browser system libraries may also be needed; Playwright documents missing dependencies when a browser cannot launch. CI installs them with `npx playwright install --with-deps chromium`.
 
-The npm command generates the bundled Material icon assets before building fixtures, so a clean checkout does not depend on a prior app build or unit-test run. The suite builds an isolated component fixture into `node_modules/.cache/pi-web/browser-fixture` and starts its own Vite preview server on `127.0.0.1:8516`. It uses fake completion data and does not start or connect to a session daemon. It does not rebuild the published app or use the running development server. It covers Chromium, Firefox, WebKit, and a touch/mobile Chromium profile. Use `npm run test:browser -- --project=chromium` for focused iteration. Failure traces are written under `test-results/` and can be opened with `npx playwright show-trace <trace.zip>`.
+The npm command generates the Material file-icon matching rules before building fixtures, so a clean checkout does not depend on a prior app build or unit-test run. The suite builds an isolated component fixture into `node_modules/.cache/pi-web/browser-fixture` and starts its own Vite preview server on `127.0.0.1:8516`. It uses fake completion data and does not start or connect to a session daemon. It does not rebuild the published app or use the running development server. It covers desktop Chromium (`chromium`) and a touch/mobile Chromium profile (`touch`). Following the [testing policy](testing.md), the suite focuses on PI WEB's real-browser composition and desktop/touch modality rather than repeating the full matrix across Firefox and WebKit; add browser-specific coverage only for a known engine quirk that reproduces in CI. Use `npm run test:browser -- --project=chromium` for focused iteration. Failure traces are written under `test-results/` and can be opened with `npx playwright show-trace <trace.zip>`.
 
 These tests prove browser painting, hit targeting, anchoring, and focus/dismissal composition; happy-dom tests remain responsible for component event wiring and state. They are a separate CI job, not part of `npm test` or `npm run verify`.
 
@@ -77,7 +87,7 @@ For optional per-test execution indexing and deterministic overlap screening, se
 | Stage | Required checks | Where they run |
 | --- | --- | --- |
 | Local iteration | Focused tests, optionally in watch mode | Developer/agent workspace |
-| Local completion | Relevant tests; scoped ESLint and cached typecheck for TypeScript changes; diff/link checks as applicable | Developer/agent workspace |
+| Local completion | Relevant tests; scoped Oxlint and cached typecheck for TypeScript changes; diff/link checks as applicable | Developer/agent workspace |
 | Commit | `git diff --cached --check` only, through the pre-commit hook | Local workspace after `npm install`/`npm ci` configures `.githooks` |
 | Pull request | Linux: full ordinary suite, static checks, build, artifact checks, and browser contracts. Windows: `npm run test:windows` | GitHub Actions CI |
 | Merge/push to `main` | Same CI checks; installed-package and runtime smoke checks on Linux | GitHub Actions CI |
@@ -86,7 +96,7 @@ For optional per-test execution indexing and deterministic overlap screening, se
 
 Pre-commit checks only the staged diff for whitespace errors and introduced conflict markers. It starts no npm/Node process and runs no typecheck, lint, Knip, tests, or build. Agents choose and run the scoped completion checks explicitly, then commit without repeating them. A successful commit proves hygiene only; CI independently checks the code.
 
-`npm run verify` runs uncached typechecking, whole-project ESLint, Knip unused-code analysis, and the ordinary test suite. Run it locally when a change's affected surface cannot be bounded, validation configuration changes, or a user explicitly requests full verification. A shared helper with identifiable consumers can still use related tests; a final handoff alone is not a reason to rerun every check. CI provides the mandatory broad PR/merge gate.
+`npm run verify` runs uncached typechecking, whole-project Oxlint, Knip unused-code analysis, and the ordinary test suite. Run it locally when a change's affected surface cannot be bounded, validation configuration changes, or a user explicitly requests full verification. A shared helper with identifiable consumers can still use related tests; a final handoff alone is not a reason to rerun every check. CI provides the mandatory broad PR/merge gate.
 
 CI runs these independent jobs in parallel:
 
@@ -101,6 +111,14 @@ The Windows subset repeats real filesystem/path handling, process startup, modul
 This overlaps static analysis with tests and keeps smoke checks from waiting for the full suite. Build still precedes checks that consume its output. Branch rules requiring individual checks must use the names above instead of the former `Verify and package (...)` checks.
 
 Report the exact commands and scope actually verified. A focused test run is not a full-suite pass, and local results do not replace checking the CI result.
+
+## Locked runtime release gate
+
+The npm publication workflow builds the locked installer metadata from the release commit's `package-lock.json`. The normal npm install still reads `package.json` and resolves dependencies as usual. The locked install uses only the runtime portion of the lock; development-only dependencies and the separately installed Pi SDK are outside this gate.
+
+Every direct or transitive package version in that runtime tree must have been published on npm at least five days before verification. The gate checks npm publication time and matches the registry tarball and integrity to the repository lock. Run `node scripts/build-locked-runtime.mjs` after `npm run build` to check a candidate. If the check reports a young version, wait until the listed UTC time or use and retest an older eligible version.
+
+For an urgent security fix, add an entry with `name` (the real npm name, not an alias), exact `version`, and `reason` (include the advisory and why waiting would expose users) to [`scripts/locked-runtime-security-exceptions.json`](../scripts/locked-runtime-security-exceptions.json). Review the exception with the dependency change. The release log lists exceptions actually used, and a waiver cannot bypass missing or mismatched registry metadata. Remove the entry when the version clears the cooldown.
 
 ## Scoped delivery checks
 
@@ -152,6 +170,12 @@ CI runs it after merges/pushes to `main` and on manual runs, on Linux only. Ordi
 
 The implementation lives in [`scripts/smoke-package-install.mjs`](../scripts/smoke-package-install.mjs) and [`scripts/plugin-api-package-smoke.mjs`](../scripts/plugin-api-package-smoke.mjs).
 
+### Locked install smoke
+
+On Linux, after the build, run `npm run smoke:package-install -- --locked`. This uses the shell installer and a temporary copy of the packed artifact with the projected runtime lock, without requiring the release cooldown to have elapsed. It installs and upgrades PI WEB with both an independently installed global npm Pi and a Pi from the official managed installer. It runs real shell commands through the installed PTY service, confirms a failed update leaves the original release active, checks that a successful update leaves the running daemon on its original release, and exercises rollback. It does not install or restart native user services.
+
+The npm publication workflow runs the locked smoke against the exact tarball it will publish (`PI_WEB_SMOKE_TARBALL` with `--locked-release`). This mode requires the embedded release metadata rather than generating it. The release cooldown check still runs before packing.
+
 ## Bun runtime delivery check
 
 After building, run `npm run smoke:bun-install` with Bun 1.4.3 or newer on PATH (or set `BUN_EXECUTABLE` to its absolute path). The check packs a disposable payload copy, installs PI WEB and a separate fixture Pi with Bun, then verifies CLI selection, SDK session/extension loading, both services, HTTP, a real PTY over the paired WebSocket channel, size-specific rejection of valid oversized open/data envelopes on both direct and proxied paths, and clean exit after SIGTERM with a live shell. It also restarts the disposable daemon in recovery safe start to verify that Terminal status changes from active to disabled even though the runtime prerequisites are unchanged. It does not call a model or install user services. State, package-manager caches and prefixes are temporary; application children have no Node/npm on PATH. A machine may still have Node at the launcher's fixed discovery paths, so that test explicitly selects Bun.
@@ -176,6 +200,12 @@ Pi's managed installer (`https://pi.dev/install.sh`) uses a different layout. It
 - A kept release path that no longer exists is not replaced with the current release. The error names the release and the install root to use instead.
 
 Standalone application code imports SDK values through `src/piSdk.ts` and AI helpers through `src/piAi.ts`. Their shared loader, `src/piRuntime.ts`, resolves the selected installation's public package exports using `import-meta-resolve`. It does not register a Node loader hook, rewrite other modules' imports, or assume private SDK file paths. Pi's own dependencies and extension loader retain their ordinary resolution and module identity. Keep runtime imports behind this boundary; canonical type-only imports are safe because they disappear from emitted JavaScript. The canonical SDK peers are optional with `"*"` ranges, and there is no runtime version gate. Development dependencies support the checkout's tests and typechecking rather than provisioning a published runtime.
+
+### Pi support policy
+
+PI WEB supports only the latest Pi minor line it was tested with. The floor of the `@earendil-works/pi-coding-agent` development dependency range in `package.json` is the single source of truth for the supported minimum. If the tests need a specific Pi patch, raise the floor to that patch, for example from `^1.6.0` to `^1.6.3`. A maintainer evaluates a new Pi major version before PI WEB adopts it.
+
+The policy is advisory and keeps the peer and runtime decisions above: peers stay `"*"` and nothing is blocked. `package.json`, including its development dependencies, ships in the published package; `src/shared/piSupport.ts` reads the floor from it at runtime. When the Pi loaded by the session daemon, or by the web process if the daemon is unavailable, is older than the floor, the status response adds a `pi-unsupported` warning that the Updates panel shows. On global npm and Pi-package installs with `pi` on `PATH`, the status also offers `commands.updatePi` (`pi update`); Docker images and local checkouts get their Pi from the image or the checkout's dependencies, so they do not. `pi-web doctor` reports the same check as a warning without failing. Newer and unrecognized Pi versions produce no warning. Keep the range a single comparator such as `^1.6.0`; a compound range has no floor and would silently disable the warning, which `src/shared/piSupport.test.ts` guards against.
 
 Upgrading or downgrading Pi in place takes effect when services restart. If Pi moves to another path, reinstall the PI WEB service definitions from that Pi instance. The startup environment selects an installation, not a frozen copy of its version.
 

@@ -3,7 +3,6 @@ import type { ChatView } from "../../src/client/src/components/ChatView";
 
 async function typeComposerText(input: Locator, text: string): Promise<void> {
   // Exercise CodeMirror through keyboard input, not contenteditable DOM filling.
-  // WebKit can finish fill() without inserting text into this shadow-root editor.
   await input.press("ControlOrMeta+A");
   await input.press("Backspace");
   await input.pressSequentially(text);
@@ -25,13 +24,15 @@ test("completions escape layout clipping, preserve editor focus, and disappear o
     await input.press("Escape");
     await expect(page.locator("autocomplete-menu [popover]:popover-open")).toHaveCount(0);
   }
-  await typeComposerText(input, "/");
-  const pick = page.locator("autocomplete-menu button");
-  await expect(pick).toBeVisible();
-  if (test.info().project.name === "touch") await pick.tap();
-  else await pick.click();
-  await expect(input).toHaveText("/tree");
-  await expect(input).toBeFocused();
+  for (const [query, result] of [["/", "/tree"], ["@read", "@README.md"]] as const) {
+    await typeComposerText(input, query);
+    const pick = page.locator("autocomplete-menu button");
+    await expect(pick).toBeVisible();
+    if (test.info().project.name === "touch") await pick.tap();
+    else await pick.click();
+    await expect(input).toHaveText(result);
+    await expect(input).toBeFocused();
+  }
   await typeComposerText(input, "/");
   await expect(page.locator("autocomplete-menu button")).toBeVisible();
   await page.getByRole("button", { name: "Switch session", exact: true }).click();

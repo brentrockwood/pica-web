@@ -35,6 +35,27 @@ describe("configuration save integrity", () => {
   });
 });
 
+describe("service logging", () => {
+  it("defaults to info without HTTP access logs", () => {
+    expect(effectivePiWebConfig(testOptions()).config).toMatchObject({ logLevel: "info", httpAccessLog: false });
+    expect(loadPiWebConfig(testOptions()).config).toEqual({});
+  });
+
+  it.each(["trace", "debug", "info", "warn", "error", "fatal", "silent"])("accepts logLevel %s", (level) => {
+    expect(applyPiWebConfigEnv({}, { PI_WEB_LOG_LEVEL: level }).logLevel).toBe(level);
+  });
+
+  it.each([
+    ["logLevel", "PI_WEB_LOG_LEVEL", "verbose"],
+    ["logLevel", "PI_WEB_LOG_LEVEL", ""],
+    ["httpAccessLog", "PI_WEB_HTTP_ACCESS_LOG", "yes"],
+  ])("rejects invalid %s in files and environment with the source", async (key, envName, value) => {
+    await writeFile(configPath, JSON.stringify({ [key]: value }));
+    expect(() => loadPiWebConfig(testOptions())).toThrow(configPath);
+    expect(() => applyPiWebConfigEnv({}, { [envName]: value })).toThrow(envName);
+  });
+});
+
 describe("Host access decision", () => {
   it("leaves fresh installs undecided without writing an override", async () => {
     expect(effectivePiWebConfig(testOptions()).config).not.toHaveProperty("hostAccess");
@@ -132,7 +153,7 @@ describe("installation name", () => {
 
 describe("sessionArchive config", () => {
   it("round-trips, preserves on unrelated saves, and removes the override", () => {
-    const sessionArchive = { directory: "archive-files" };
+    const sessionArchive = { directory: "archive-files", root: "shared" };
     savePiWebConfig({ sessionArchive }, testOptions());
     expect(loadPiWebConfig(testOptions()).config.sessionArchive).toEqual(sessionArchive);
     savePiWebConfig({ ...loadPiWebConfig(testOptions()).config, port: 9000 }, testOptions());
@@ -141,7 +162,7 @@ describe("sessionArchive config", () => {
     expect(loadPiWebConfig(testOptions()).config).not.toHaveProperty("sessionArchive");
   });
 
-  it.each([null, [], "archive", { unknown: true }, { directory: "" }, { directory: "   " }, { directory: 1 }, { directory: null }, { directory: "a\u0000b" }])("rejects invalid archive config %j", async (sessionArchive) => {
+  it.each([null, [], "archive", { unknown: true }, { directory: "" }, { directory: "   " }, { directory: 1 }, { directory: null }, { directory: "a\u0000b" }, { root: " " }, { root: 1 }])("rejects invalid archive config %j", async (sessionArchive) => {
     await writeFile(configPath, JSON.stringify({ sessionArchive }), "utf8");
     expect(() => loadPiWebConfig(testOptions())).toThrow("PI WEB config sessionArchive");
   });
@@ -155,6 +176,8 @@ describe("sessionArchive config", () => {
     expect(sessionArchiveDirectory({ ...env, PI_WEB_SESSION_ARCHIVE_DIR: "" }, config, tempDir)).toBe(join(tempDir, "configured"));
     expect(sessionArchiveDirectory({}, { sessionArchive: { directory: tempDir } }, resolve(tempDir, "other"))).toBe(tempDir);
     expect(sessionArchiveDirectory(env, { sessionArchive: {} }, tempDir)).toBe(join(tempDir, "state", "archived-sessions"));
+    expect(sessionArchiveDirectory(env, { sessionArchive: { root: "shared" } }, tempDir)).toBe(join(tempDir, "shared", "archived-sessions"));
+    expect(sessionArchiveDirectory(env, { sessionArchive: { root: "shared", directory: "configured" } }, tempDir)).toBe(join(tempDir, "configured"));
   });
 });
 
@@ -512,6 +535,24 @@ describe("maxUploadBytes", () => {
   });
 });
 
+describe("sessionIdleEvictionMs", () => {
+  it("defaults to off and supports a saved timeout overridden by the deployment", () => {
+    expect(effectivePiWebConfig(testOptions()).config.sessionIdleEvictionMs).toBe(0);
+    savePiWebConfig({ sessionIdleEvictionMs: 21_600_000 }, testOptions());
+    expect(effectivePiWebConfig(testOptions()).config.sessionIdleEvictionMs).toBe(21_600_000);
+    const env = { ...testOptions().env, PI_WEB_SESSION_IDLE_EVICTION_MS: "0" };
+    expect(effectivePiWebConfig({ ...testOptions(), env }).config.sessionIdleEvictionMs).toBe(0);
+    expect(piWebConfigEnforcedSettings(env)).toMatchObject({ "/sessionIdleEvictionMs": "PI_WEB_SESSION_IDLE_EVICTION_MS" });
+  });
+
+  it("rejects invalid timeouts from file writes and environment policy", () => {
+    for (const timeout of [-1, 0.1, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(() => savePiWebConfig({ sessionIdleEvictionMs: timeout }, testOptions())).toThrow("sessionIdleEvictionMs");
+      expect(() => applyPiWebConfigEnv({}, { PI_WEB_SESSION_IDLE_EVICTION_MS: String(timeout) })).toThrow("PI_WEB_SESSION_IDLE_EVICTION_MS");
+    }
+  });
+});
+
 describe("extensionDialogsTimeoutMs", () => {
   it.each([0, 2_147_483_647])("accepts timer-safe boundary %s through files and environment", (timeout) => {
     savePiWebConfig({ extensionDialogsTimeoutMs: timeout }, testOptions());
@@ -824,9 +865,11 @@ describe("environment setting resolution", () => {
     expect(applyPiWebConfigEnv({}, { PI_WEB_ALLOWED_HOSTS: "true" }).allowedHosts).toBe(true);
     expect(applyPiWebConfigEnv({}, { PORT: "9001" }).port).toBe(9001);
     expect(piWebConfigEnforcedSettings({ PORT: "9001", PI_WEB_PORT: "9002" })).toEqual({ "/port": "PI_WEB_PORT" });
-    const env = { PI_WEB_SESSION_ARCHIVE: '{"directory":"json"}', PI_WEB_SESSION_ARCHIVE_DIR: "legacy" };
-    expect(applyPiWebConfigEnv({}, env).sessionArchive).toEqual({ directory: "legacy" });
-    expect(piWebConfigEnforcedSettings(env)).toEqual({ "/sessionArchive/directory": "PI_WEB_SESSION_ARCHIVE_DIR" });
+    const env = { PI_WEB_SESSION_ARCHIVE: '{"root":"shared","directory":"json"}', PI_WEB_SESSION_ARCHIVE_DIR: "legacy" };
+    expect(applyPiWebConfigEnv({ sessionArchive: { root: "saved" } }, env).sessionArchive).toEqual({ root: "shared", directory: "legacy" });
+    expect(piWebConfigEnforcedSettings(env)).toEqual({
+      "/sessionArchive/root": "PI_WEB_SESSION_ARCHIVE", "/sessionArchive/directory": "PI_WEB_SESSION_ARCHIVE_DIR",
+    });
   });
 
   it.each([

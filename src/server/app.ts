@@ -4,11 +4,13 @@ import { parsePiWebEnvBoolean } from "../shared/configResolution.js";
 import { requireHostAccess } from "../shared/hostAccess.js";
 import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import Fastify, { type FastifyInstance, type FastifyReply, type FastifyServerOptions } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyServerOptions } from "fastify";
+import { createHttpServer } from "./httpServer.js";
 import fastifyCompress from "@fastify/compress";
 import fastifyStatic from "@fastify/static";
 import fastifyWebsocket from "@fastify/websocket";
 import { ProjectStore } from "./storage/projectStore.js";
+import { registerInstalledClientAssetRoutes } from "./installedClientAssetRoutes.js";
 import { registerBrowserRequestGuard } from "./browserRequestGuard.js";
 import { NavigationPreferenceStore } from "./storage/navigationPreferenceStore.js";
 import { registerNavigationPreferenceRoutes } from "./navigationPreferenceRoutes.js";
@@ -18,6 +20,7 @@ import { SessionDaemonWorkspaceCatalog } from "./workspaces/sessionDaemonWorkspa
 import { sendWorkspaceRequestError } from "./workspaces/workspaceRouteErrors.js";
 import { loadEffectiveProjectAttachmentsConfig, loadEffectiveProjectUploadsConfig } from "./workspaces/projectPiWebConfig.js";
 import { listDirectorySuggestions } from "./projects/directorySuggestions.js";
+import { resolveProjectWorktreeFolder } from "./projects/projectWorktreeFolder.js";
 import { SessionDaemonClient } from "../sessiond/sessionDaemonClient.js";
 import { loadServerPluginRecoveryConfig } from "../serverPluginRecovery.js";
 import { registerSessionProxyRoutes, type SessionProxyDaemon } from "./sessiond/sessionProxyRoutes.js";
@@ -54,7 +57,7 @@ import { registerPairedPluginBackendProxyRoutes } from "./plugins/pluginBackendP
 import { proxyMachinePluginAsset, registerMachinePluginProxyRoutes } from "./machines/machinePluginProxyRoutes.js";
 import type { Project, WorkspaceEffectiveConfig, WorkspaceProviderResolution } from "./types.js";
 
-export interface AppDependencies {
+export interface AppDependencies extends Pick<FastifyServerOptions, "bodyLimit" | "logger"> {
   projects?: ProjectService;
   navigationPreferences?: Pick<NavigationPreferenceStore, "get" | "put">;
   workspaceCatalog?: WorkspaceCatalog;
@@ -69,16 +72,9 @@ export interface AppDependencies {
   clientDist?: string | false;
   /** Overrides deployment-flavor detection (dev/stable asset identity) in tests. */
   deploymentFlavor?: () => Promise<PiWebDeploymentFlavor>;
-  logger?: FastifyServerOptions["logger"];
-  /** Maximum accepted HTTP request body size in bytes. */
-  bodyLimit?: number;
 }
 
-interface LocalProjectRouteOptions {
-  config?: Pick<PiWebConfigService, "read">;
-}
-
-function registerLocalProjectRoutes(app: FastifyInstance, projects: ProjectService, workspaces: WorkspaceCatalog, prefix: string, options: LocalProjectRouteOptions = {}): void {
+function registerLocalProjectRoutes(app: FastifyInstance, projects: ProjectService, workspaces: WorkspaceCatalog, prefix: string, config: Pick<PiWebConfigService, "read">): void {
   app.get(`${prefix}/projects`, async () => projects.list());
 
   app.get<{ Querystring: { q?: string } }>(`${prefix}/project-directories`, async (request, reply) => {
@@ -89,10 +85,19 @@ function registerLocalProjectRoutes(app: FastifyInstance, projects: ProjectServi
     }
   });
 
+  app.get<{ Params: { projectId: string } }>(`${prefix}/projects/:projectId/settings`, async (request, reply) => {
+    try {
+      const project = await projects.requireProject(request.params.projectId);
+      return { project, worktreeFolder: resolveProjectWorktreeFolder(project, await config.read()) };
+    } catch (error) {
+      return sendWorkspaceRequestError(reply, error, 404);
+    }
+  });
+
   app.get<{ Params: { projectId: string } }>(`${prefix}/projects/:projectId/workspaces`, async (request, reply) => {
     try {
       const project = await projects.requireProject(request.params.projectId);
-      return await resolveWorkspacesWithEffectiveConfig(project, workspaces, options.config);
+      return await resolveWorkspacesWithEffectiveConfig(project, workspaces, config);
     } catch (error) {
       return sendWorkspaceRequestError(reply, error, 404);
     }
@@ -169,7 +174,10 @@ async function withProfileDependency<T>(reply: FastifyReply, operation: () => Pr
 }
 
 export async function buildApp(deps: AppDependencies = {}): Promise<FastifyInstance> {
-  const app = Fastify({ logger: deps.logger ?? true, ...(deps.bodyLimit === undefined ? {} : { bodyLimit: deps.bodyLimit }) });
+  const configService = deps.config ?? createFilePiWebConfigService();
+  const readConfig = () => readEffectiveConfig(configService);
+  const startupConfig = await readConfig();
+  const app = createHttpServer("web", startupConfig, deps);
   // Vite proxies development API requests here, while production and machine-scoped
   // API requests already terminate here, so this is the shared browser HTTP edge.
   await app.register(fastifyCompress, {
@@ -181,9 +189,6 @@ export async function buildApp(deps: AppDependencies = {}): Promise<FastifyInsta
   installPluginBackendChannelWebSocketPayloadLimit(app.websocketServer);
 
   const projects = deps.projects ?? new ProjectService(new ProjectStore());
-  const configService = deps.config ?? createFilePiWebConfigService();
-  const readConfig = () => readEffectiveConfig(configService);
-  const startupConfig = await readConfig();
   const activeHostAccess = startupConfig.hostAccess === undefined ? null : requireHostAccess(startupConfig.hostAccess);
   registerBrowserRequestGuard(app, activeHostAccess ?? undefined);
   if (activeHostAccess === null) {
@@ -226,17 +231,21 @@ export async function buildApp(deps: AppDependencies = {}): Promise<FastifyInsta
     agentDirProvider: async () => effectiveAgentConfig(process.env, await readConfig()).dir,
   }));
   registerThemeCatalogRoutes(app, themeCatalog, configService);
+  await registerInstalledClientAssetRoutes(app);
 
   app.get("/pi-web-plugins/manifest.json", async (_request, reply) => withProfileDependency(reply, () => piWebPlugins.manifest()));
 
   app.get<{ Params: { pluginId: string; "*": string } }>("/pi-web-plugins/:pluginId/*", async (request, reply) => {
-    if (await proxyMachinePluginAsset(machines, request.params.pluginId, request.params["*"], request.url, reply)) return;
+    const assetPath = request.params["*"];
+    if (await proxyMachinePluginAsset(machines, request.params.pluginId, assetPath, request.url, reply)) return;
 
+    // Keep serving old query-revision URLs, but a revision in the path is authoritative.
+    const revisionPath = /^revisions\/(sha256:[a-f0-9]{64})\/(.+)$/u.exec(assetPath);
     return withProfileDependency(reply, async () => {
       const asset = await piWebPlugins.readAsset(
         request.params.pluginId,
-        request.params["*"],
-        new URL(request.url, "http://pi-web.local").searchParams.get("v") ?? undefined,
+        revisionPath?.[2] ?? assetPath,
+        revisionPath?.[1] ?? new URL(request.url, "http://pi-web.local").searchParams.get("v") ?? undefined,
       );
       if (asset === undefined) return reply.code(404).send({ error: "Plugin asset not found" });
       return reply.type(asset.contentType).send(asset.content);
@@ -270,8 +279,8 @@ export async function buildApp(deps: AppDependencies = {}): Promise<FastifyInsta
   registerMachineRoutes(app, machines);
   registerMachinePluginProxyRoutes(app, machines);
 
-  registerLocalProjectRoutes(app, projects, workspaces, "/api", { config: configService });
-  registerLocalProjectRoutes(app, projects, workspaces, "/api/machines/local", { config: configService });
+  registerLocalProjectRoutes(app, projects, workspaces, "/api", configService);
+  registerLocalProjectRoutes(app, projects, workspaces, "/api/machines/local", configService);
 
   registerSessionProxyRoutes(app, sessionDaemon, "/api");
   registerSessionProxyRoutes(app, sessionDaemon, "/api/machines/local");

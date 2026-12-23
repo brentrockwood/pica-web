@@ -96,6 +96,42 @@ for (const width of [1280, 360]) {
   });
 }
 
+test("tab arrows move focus without selecting until Enter", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/navigation-tabs.html?workspace");
+  await expect(page.locator("body")).toHaveAttribute("data-ready", "true");
+  const tools = page.locator("workspace-panel button[aria-pressed]");
+  await tools.first().press("ArrowLeft");
+  await expect(tools.last()).toBeFocused();
+  await expect(tools.first()).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("ArrowRight");
+  await expect(tools.first()).toBeFocused();
+
+  const tabs = page.locator("app-mobile-main-tabs");
+  await tabs.getByRole("button", { name: "Chat", exact: true }).press("ArrowRight");
+  await expect(tabs.getByRole("button", { name: "Tasks", exact: true })).toBeFocused();
+  await expect(page.locator("#selected")).toBeEmpty();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#selected")).toHaveText("fixture:tasks");
+});
+
+test("the workspace menu scrolls with overflowing tool tabs while the panel toggle stays put", async ({ page }) => {
+  // The workspace header is only shown in the wide side-by-side layout.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/navigation-tabs.html?workspace");
+  const panel = page.locator("workspace-panel");
+  const menu = panel.getByRole("button", { name: "Navigation", exact: true });
+  const toggle = panel.getByRole("button", { name: "Collapse workspace panel" });
+  await expect(toggle).toBeInViewport();
+  const initial = await box(toggle);
+  await expect(menu).not.toBeInViewport();
+  await panel.locator(".workspace-header-strip").evaluate((strip) => { strip.scrollLeft = strip.scrollWidth; });
+  await expect(menu).toBeInViewport({ ratio: 0.99 }); // Allow subpixel rounding at the scroll boundary.
+  expect(await box(toggle)).toEqual(initial);
+  await menu.click();
+  await expect(page.locator("navigation-dialog dialog")).toBeVisible();
+});
+
 test("keyboard moves keep focus on the moved item, including boundary moves", async ({ page }) => {
   await open(page);
   const tasks = row(page, "fixture:tasks");
@@ -246,7 +282,7 @@ test("save failures are visible inside the open dialog and clear after recovery"
   await page.setViewportSize({ width: 360, height: 740 });
   await open(page);
   // Preserve the native method for restoration, not for an unbound invocation.
-  // eslint-disable-next-line @typescript-eslint/unbound-method
+  // oxlint-disable-next-line typescript/unbound-method
   const originalSetItem = await page.evaluateHandle(() => Storage.prototype.setItem);
   await page.evaluate(() => {
     Storage.prototype.setItem = () => { throw new DOMException("Storage full", "QuotaExceededError"); };

@@ -2,6 +2,7 @@ import { chmodSync, existsSync, mkdirSync, realpathSync, renameSync, rmSync, sta
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, normalize, resolve } from "node:path";
+import { requireLogLevel, type PiWebLogLevel } from "./shared/logLevel.js";
 import type { PiWebConfigValues, PiWebDeprecatedAgentInput } from "./shared/apiTypes.js";
 import { isPiWebPluginId, piWebPluginIdPattern } from "./shared/pluginIds.js";
 import { requireDefaultThemePreference } from "./shared/themePreference.js";
@@ -9,6 +10,7 @@ import { requireDefaultLocalization } from "./shared/defaultLocalization.js";
 import { requireDefaultStreamingBehavior } from "./shared/streamingBehavior.js";
 import { migrateSessionNamingConfig } from "./configSessionNamingMigration.js";
 import { requireInstallationName } from "./shared/installationName.js";
+import { requireWorktreeFolder } from "./shared/worktreeFolder.js";
 import { requireHostAccess } from "./shared/hostAccess.js";
 import { readConfigDocument, updateConfigDocument } from "./configFileStorage.js";
 
@@ -29,7 +31,9 @@ export interface LoadedPiWebConfig {
   deprecatedAgentInputs: readonly DeprecatedAgentInput[];
 }
 
-export interface EffectivePiWebConfig extends Omit<PiWebConfig, "uploads" | "attachments" | "spawnSessions" | "sessionMessages" | "crossProjectSessionMessages" | "subsessions" | "askUser" | "dockerEnvironmentFacts" | "agent" | "extensionDialogsTimeoutMs"> {
+export interface EffectivePiWebConfig extends Omit<PiWebConfig, "uploads" | "attachments" | "spawnSessions" | "sessionMessages" | "crossProjectSessionMessages" | "subsessions" | "askUser" | "dockerEnvironmentFacts" | "agent" | "extensionDialogsTimeoutMs" | "sessionIdleEvictionMs"> {
+  logLevel: PiWebLogLevel;
+  httpAccessLog: boolean;
   uploads: NonNullable<PiWebConfig["uploads"]>;
   attachments: NonNullable<PiWebConfig["attachments"]>;
   spawnSessions: boolean;
@@ -39,6 +43,7 @@ export interface EffectivePiWebConfig extends Omit<PiWebConfig, "uploads" | "att
   askUser: boolean;
   environmentFacts: boolean;
   extensionDialogsTimeoutMs: number;
+  sessionIdleEvictionMs: number;
   agent: EffectivePiWebAgentConfig;
 }
 
@@ -66,6 +71,9 @@ export function defaultPiWebDataDir(): string {
  * per-image inline limit so several images fit in one request).
  */
 export const DEFAULT_MAX_UPLOAD_BYTES = 64 * 1024 * 1024;
+
+export const DEFAULT_LOG_LEVEL = "info" satisfies PiWebLogLevel;
+export const DEFAULT_HTTP_ACCESS_LOG = false;
 
 export const DEFAULT_UPLOADS_FOLDER = ".pi-web/uploads";
 
@@ -170,11 +178,16 @@ export function piWebDataDir(env: NodeJS.ProcessEnv = process.env, cwd = process
   return resolve(cwd, configured);
 }
 
-/** Resolve new archive destinations without changing the archive index location. */
+export function sessionArchiveRoot(config: Pick<PiWebConfig, "sessionArchive">, cwd = process.cwd()): string | undefined {
+  const root = config.sessionArchive?.root;
+  return root === undefined ? undefined : resolve(cwd, root);
+}
+
+/** Resolve the destination for new archived transcripts. */
 export function sessionArchiveDirectory(env: NodeJS.ProcessEnv = process.env, config: Pick<PiWebConfig, "sessionArchive"> = {}, cwd = process.cwd()): string {
   const fromEnv = env["PI_WEB_SESSION_ARCHIVE_DIR"];
   const configured = fromEnv !== undefined && fromEnv !== "" ? fromEnv : config.sessionArchive?.directory;
-  return configured === undefined ? join(piWebDataDir(env, cwd), "archived-sessions") : resolve(cwd, configured);
+  return configured === undefined ? join(sessionArchiveRoot(config, cwd) ?? piWebDataDir(env, cwd), "archived-sessions") : resolve(cwd, configured);
 }
 
 export function piWebConfigPath(env: NodeJS.ProcessEnv = process.env, cwd = process.cwd()): string {
@@ -234,6 +247,8 @@ export function resolveEffectivePiWebConfig(loaded: LoadedPiWebConfig, options: 
     ...loaded,
     config: {
       ...config,
+      logLevel: config.logLevel ?? DEFAULT_LOG_LEVEL,
+      httpAccessLog: config.httpAccessLog ?? DEFAULT_HTTP_ACCESS_LOG,
       uploads: effectiveUploadsConfig(config),
       attachments: effectiveAttachmentsConfig(config),
       // Always resolved (on by default) so the effective config is the single
@@ -251,6 +266,7 @@ export function resolveEffectivePiWebConfig(loaded: LoadedPiWebConfig, options: 
       environmentFacts: environmentFactsEnabled({}, config),
       // Always resolved; the unattended-dialog safety valve, not a gate.
       extensionDialogsTimeoutMs: config.extensionDialogsTimeoutMs ?? DEFAULT_EXTENSION_DIALOGS_TIMEOUT_MS,
+      sessionIdleEvictionMs: config.sessionIdleEvictionMs ?? 0,
       agent,
     },
   };
@@ -393,6 +409,8 @@ export function parsePiWebConfig(value: Record<string, unknown>, path = "request
     ...(value["installationName"] !== undefined ? { installationName: requireInstallationName(value["installationName"], `PI WEB config installationName: ${path}`) } : {}),
     ...(value["host"] !== undefined ? { host: parseString(value["host"], "host", path) } : {}),
     ...(value["port"] !== undefined ? { port: parsePort(value["port"], "port", path) } : {}),
+    ...(value["logLevel"] !== undefined ? { logLevel: requireLogLevel(value["logLevel"], path) } : {}),
+    ...(value["httpAccessLog"] !== undefined ? { httpAccessLog: parseBooleanKey(value["httpAccessLog"], "httpAccessLog", path) } : {}),
     ...(value["allowedHosts"] !== undefined ? { allowedHosts: parseAllowedHosts(value["allowedHosts"], path) } : {}),
     ...(value["hostAccess"] !== undefined ? { hostAccess: requireHostAccess(value["hostAccess"], `PI WEB config hostAccess: ${path}`) } : {}),
     ...(value["shortcuts"] !== undefined ? { shortcuts: parseShortcuts(value["shortcuts"], path) } : {}),
@@ -407,6 +425,7 @@ export function parsePiWebConfig(value: Record<string, unknown>, path = "request
     ...(value["uploads"] !== undefined ? { uploads: parseUploadsConfig(value["uploads"], path) } : {}),
     ...(value["attachments"] !== undefined ? { attachments: parseAttachmentsConfig(value["attachments"], path) } : {}),
     ...(value["maxUploadBytes"] !== undefined ? { maxUploadBytes: parseMaxUploadBytes(value["maxUploadBytes"], "maxUploadBytes", path) } : {}),
+    ...(value["defaultWorktreeFolder"] !== undefined ? { defaultWorktreeFolder: requireWorktreeFolder(value["defaultWorktreeFolder"], `PI WEB config defaultWorktreeFolder: ${path}`) } : {}),
     ...(value["sessionArchive"] !== undefined ? { sessionArchive: parseSessionArchiveConfig(value["sessionArchive"], path) } : {}),
     ...(value["spawnSessions"] !== undefined ? { spawnSessions: parseSpawnSessions(value["spawnSessions"], path) } : {}),
     ...(value["sessionMessages"] !== undefined ? { sessionMessages: parseBooleanKey(value["sessionMessages"], "sessionMessages", path) } : {}),
@@ -415,6 +434,7 @@ export function parsePiWebConfig(value: Record<string, unknown>, path = "request
     ...(value["askUser"] !== undefined ? { askUser: parseAskUser(value["askUser"], path) } : {}),
     ...(value["environmentFacts"] !== undefined ? { environmentFacts: parseBooleanKey(value["environmentFacts"], "environmentFacts", path) } : {}),
     ...(value["extensionDialogsTimeoutMs"] !== undefined ? { extensionDialogsTimeoutMs: parseExtensionDialogsTimeoutMs(value["extensionDialogsTimeoutMs"], path) } : {}),
+    ...(value["sessionIdleEvictionMs"] !== undefined ? { sessionIdleEvictionMs: parseSessionIdleEvictionMs(value["sessionIdleEvictionMs"], path) } : {}),
     ...(value["agent"] !== undefined ? { agent: parseAgentConfig(value["agent"], path, pathHost) } : {}),
   };
   return config;
@@ -423,12 +443,16 @@ export function parsePiWebConfig(value: Record<string, unknown>, path = "request
 export function parseSessionArchiveConfig(value: unknown, path: string): NonNullable<PiWebConfigValues["sessionArchive"]> {
   if (!isRecord(value)) throw new Error(`PI WEB config sessionArchive must be an object: ${path}`);
   requireNamespaceKeys(value, "sessionArchive", path);
-  const directory = value["directory"];
-  if (directory === undefined) return {};
-  if (typeof directory !== "string" || directory.trim() === "" || directory.includes("\u0000")) {
-    throw new Error(`PI WEB config sessionArchive.directory must be a non-empty path: ${path}`);
+  const result: NonNullable<PiWebConfigValues["sessionArchive"]> = {};
+  for (const key of ["directory", "root"] as const) {
+    const entry = value[key];
+    if (entry === undefined) continue;
+    if (typeof entry !== "string" || entry.trim() === "" || entry.includes("\u0000")) {
+      throw new Error(`PI WEB config sessionArchive.${key} must be a non-empty path: ${path}`);
+    }
+    result[key] = entry;
   }
-  return { directory };
+  return result;
 }
 
 function parseMaxUploadBytes(value: unknown, key: string, path = "environment"): number {
@@ -481,6 +505,13 @@ export function subsessionsEnabled(env: NodeJS.ProcessEnv = process.env, config:
 
 function parseAskUser(value: unknown, path: string): boolean {
   if (typeof value !== "boolean") throw new Error(`PI WEB config askUser must be a boolean: ${path}`);
+  return value;
+}
+
+function parseSessionIdleEvictionMs(value: unknown, path: string): number {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
+    throw new Error(`PI WEB config sessionIdleEvictionMs must be a non-negative safe integer: ${path}`);
+  }
   return value;
 }
 

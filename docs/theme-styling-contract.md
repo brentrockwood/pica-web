@@ -27,8 +27,10 @@ Inside `:host(chat-view)`, these hooks identify ordinary user and assistant mess
 | `.chat-message-content` | Direct child containing the header and body; positioned relative by default |
 | `.chat-message-header` | Header inside the content wrapper; contains the accessible speaker label and message actions |
 | `.chat-message-body` | Body inside the content wrapper; contains message parts |
-| `.chat-message-meta` | Metadata region immediately after the content wrapper; native `hidden` tracks whether it is open |
+| `.chat-message-meta` | Metadata before the buttons in the message actions popover, visible only while the popover is open |
 | `.chat-message-content::before` | Reserved for an optional theme-owned decorative speaker cue; unused by the base theme |
+
+Themes that used `.chat-message-content + .chat-message-meta` should target `.chat-message .chat-message-meta` instead; the hook now lives inside the message actions popover.
 
 Activity groups, tool-image bundles, tools, and system notices are not conversation bubbles and do not expose `.chat-message`. Do not infer these roles from colours or use the older internal `.user`, `.assistant`, or `.conversation-*` classes as the compatibility boundary.
 
@@ -199,7 +201,7 @@ Inside `:host(prompt-editor)`, the existing footer carries `[data-ui-context="co
 | Hook | Meaning |
 | --- | --- |
 | `.ui-composer-toolbar` | Existing toolbar belonging to the composer context |
-| `.ui-composer-settings` | Existing bounded model/thinking group inside the toolbar; absent until session status is available |
+| `.ui-composer-settings` | Bounded group for model, reasoning, and contributed model controls inside the toolbar; absent until session status is available |
 | `.ui-composer-actions` | Existing direct toolbar child containing submission and Stop controls |
 | `[data-composer-action]` | Purpose of a native button; independent of its label, icon, and visual treatment |
 | `[data-ui-context="composer-attachment-sources"]` | Existing native attachment-source popover inside the composer context |

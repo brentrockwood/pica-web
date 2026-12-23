@@ -50,6 +50,17 @@ describe("list activity ordering", () => {
     expect(controller.order(changed, name, newer).map(name)).toEqual(["new", "z", "a"]);
   });
 
+  it("drops a pending focus refresh when navigation is removed", async () => {
+    const host = new ActivityHost();
+    document.body.append(host);
+    await host.updateComplete;
+    const update = vi.spyOn(host, "requestUpdate");
+    host.dispatchEvent(new Event("focusout"));
+    host.remove();
+    await Promise.resolve();
+    expect(update).not.toHaveBeenCalled();
+  });
+
   it("applies explicit manual moves while focused", async () => {
     const host = new ActivityHost();
     document.body.append(host);

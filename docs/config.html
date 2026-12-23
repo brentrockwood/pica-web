@@ -90,6 +90,7 @@
 <a href="#files">Where settings live</a>
 <a href="#ui-settings">Appearance &amp; defaults</a>
 <a href="#file-settings">Files &amp; uploads</a>
+<a href="#default-worktree-folder">Default worktree folder</a>
 <a href="#session-tools">Agent capabilities</a>
 <a href="#plugin-config">Plugins</a>
 <a href="#network">Networking</a>
@@ -144,7 +145,7 @@
 </tbody></table></div>
 <p id="precedence"><strong>Highest priority first:</strong> enforced environment → browser-local choice (where applicable) → supported project override → writable machine config → deployment defaults → built-in defaults.</p>
 <p>Without a deployment file, existing writable config behavior is unchanged. A missing writable file means no saved overrides. Deployment defaults supply starting values, not locks; use environment policy to enforce values. Mount deployment defaults read-only and keep <code>PI_WEB_CONFIG</code> writable; it must not select the defaults file.</p>
-<p>Each declared setting replaces its lower-layer value; there is no general recursive merge. The schema declares these independent namespace leaves: <code>uploads.defaultFolder</code>, <code>attachments.defaultFolder</code>, <code>sessionArchive.directory</code>, <code>pathAccess.allowedPaths</code>, and <code>defaultLocalization.language</code>, <code>.formatLocale</code>, <code>.timeZone</code>, <code>.hourCycle</code>. Leaves inherit independently across deployment defaults, writable config, applicable project config, and environment policy. Empty namespaces <code>{}</code> contribute no overrides; missing leaves inherit.</p>
+<p>Each declared setting replaces its lower-layer value; there is no general recursive merge. The schema declares these independent namespace leaves: <code>uploads.defaultFolder</code>, <code>attachments.defaultFolder</code>, <code>sessionArchive.directory</code>, <code>sessionArchive.root</code>, <code>pathAccess.allowedPaths</code>, and <code>defaultLocalization.language</code>, <code>.formatLocale</code>, <code>.timeZone</code>, <code>.hourCycle</code>. Leaves inherit independently across deployment defaults, writable config, applicable project config, and environment policy. Empty namespaces <code>{}</code> contribute no overrides; missing leaves inherit.</p>
 <p>Each plugin’s <code>enabled</code> and each top-level plugin setting also resolve independently. Individual array/dictionary-valued settings replace entirely, including explicit empty values. <code>defaultTheme</code> remains one atomic, coherent preference; <code>shortcuts</code> and deprecated <code>agent</code> are also atomic. JSON depth alone does not define a setting.</p>
 <details class="config-details" id="config-resets"><summary>Sources, saves, resets, and the config API</summary>
 <p>Settings shows inherited sources and environment policy; enforced controls are read-only. Where a saved override has a <strong>Reset saved override</strong> control, it deletes the override to expose the next applicable layer, rather than saving today’s default. Loading deployment defaults keeps them separate from writable overrides. Enforced theme/localization temporarily masks browser choices without erasing them; removing policy restores those choices.</p>
@@ -237,19 +238,21 @@
 </section>
 <section id="ui-settings"><h2>Appearance &amp; new-session defaults</h2>
 <ul>
-<li><strong>Settings → General:</strong> name your machine, choose a theme and file icons, set language and region, or turn on Quiet mode to collapse agent activity.</li>
-<li><strong>Settings → Keyboard shortcuts:</strong> customize shortcuts, the send key, and whether messages steer a running agent or wait as follow-ups.</li>
+<li><strong>Settings → Appearance:</strong> choose a theme for this browser or set the server default. File icons apply only to this browser.</li>
+<li><strong>Settings → Language and region:</strong> choose the language, regional formats, and time zone for this browser.</li>
+<li><strong>Settings → Chat:</strong> turn on Quiet mode to collapse agent activity. The setting is shared by browsers using this UI server.</li>
+<li><strong>Settings → Keyboard shortcuts:</strong> change the leader key for matching sequences, customize individual shortcuts, or choose how to send messages while the agent is running. Press <kbd>Esc</kbd> to leave the chat input, then <kbd>W</kbd> to see available shortcuts. Use <kbd>W</kbd> then <kbd>?</kbd> to open shortcut settings. You can hide badges on controls and the shortcut panel independently without disabling shortcuts.</li>
 <li><strong>Chat’s model and thinking selectors:</strong> use the default star to choose how new sessions start. Resumed sessions keep their saved choices.</li>
 </ul>
 <p>Appearance preferences can apply to this browser or inherit deployment defaults; file icons are browser-only. Machine names and Quiet mode are shared. These changes need no service restart.</p>
 <details class="config-details"><summary>Technical reference: UI preferences, defaults, and composer shortcuts</summary>
 <h3>Machine name</h3>
-<p>Set <code>installationName</code> in the machine’s config, enforce it with <code>PI_WEB_INSTALLATION_NAME</code>, or edit <strong>Settings → General → Machine name</strong> for the selected machine. Names are trimmed and limited to 120 characters without control characters. An empty or unset name uses <strong>PI-WEB</strong>. This machine-global setting needs no restart; reload other windows to refresh their labels.</p>
+<p>Set <code>installationName</code> in the machine’s config, enforce it with <code>PI_WEB_INSTALLATION_NAME</code>, or choose <strong>Details</strong> in the machine’s actions menu and edit <strong>Machine name</strong>. If only one machine is configured, select its name to open Details directly. Names are trimmed and limited to 120 characters without control characters. An empty or unset name uses <strong>PI-WEB</strong>. This machine-global setting needs no restart; reload other windows to refresh their labels.</p>
 <pre><code>{ "installationName": "Build lab" }</code></pre>
 <p>The name replaces the local machine label and remains visible with one machine in browsers and installed PWAs. Federated machines use their reported name unless you set a <strong>Local display name</strong>; clear that field to use the remote machine's name again. Existing registry names remain overrides. Unavailable or older remotes without a reported name use <strong>PI-WEB</strong>; discovered names are retained during the gateway process lifetime.</p>
 <p>The PWA manifest uses the gateway name, with <strong>(dev)</strong> appended for development deployments. Selecting a remote does not rename the installed gateway app. Browsers decide when existing launcher names update; reinstall the PWA if the old name remains.</p>
-<p>Use the selectors in chat, <strong>Settings → General → Theme</strong>, or <strong>Settings → Keyboard</strong>. Pi defaults and PI WEB UI settings live in different configuration files.</p>
-<p id="file-icon-theme"><strong>Settings → General → File icons</strong> independently selects an icon set for Files and Git in this browser. Git keeps filename colours and status labels separate from icon artwork. Material file-type shapes are bundled locally by default and rendered in one muted grey supplied by the active colour theme. Choose generic file icons or reset to Material. Missing sets fall back without erasing your choice. This browser-only preference has no gateway default, project setting, or environment override. See <a href="plugins.md#file-icon-themes">file icon themes</a> for plugin contributions.</p>
+<p>Pi defaults and PI WEB UI settings live in different configuration files.</p>
+<p id="file-icon-theme"><strong>Settings → Appearance → File icons</strong> independently selects an icon set for Files and Git in this browser. Git keeps filename colours and status labels separate from icon artwork. Material file-type shapes are bundled locally by default and rendered in one muted grey supplied by the active colour theme. Choose generic file icons or reset to Material. Missing sets fall back without erasing your choice. This browser-only preference has no gateway default, project setting, or environment override. See <a href="plugins.md#file-icon-themes">file icon themes</a> for plugin contributions.</p>
 <div class="table-scroll" role="region" aria-label="UI preferences" tabindex="0">
 <table class="reference-table settings-table">
 <caption>UI preferences</caption>
@@ -286,7 +289,7 @@
 <th scope="row"><span id="localization-defaults" class="reference-anchor"></span>Localization defaults<br><code>defaultLocalization</code></th>
 <td>Gateway global; device choices win per field unless environment-enforced</td>
 <td>Browser language/region, device time zone</td>
-<td>Optional independent <code>language</code>, <code>formatLocale</code>, <code>timeZone</code>, and <code>hourCycle</code> (<code>h11</code>, <code>h12</code>, <code>h23</code>, <code>h24</code>). Native Intl validates locale and zone identifiers. Language requests installed translations with English fallback; it never implies zone or currency. Pseudo locales are development-only. Settings → General → Language and region saves explicit browser-local overrides independently per field, not these defaults. Empty Regional format and Time zone fields inherit the gateway value if configured, otherwise the browser’s value; the source and value appear below each field. Clear a field and apply to resume inheritance, or choose <strong>Use defaults</strong> to clear all local overrides. Existing saved snapshots remain explicit overrides until cleared. Not project-local or selected-machine configuration. Omitted fields inherit lower layers; <code>{}</code> adds no overrides, so use reset/unset to remove saved fields. <code>PI_WEB_DEFAULT_LOCALIZATION</code> enforces only supplied fields, preserving saved device choices.</td>
+<td>Optional independent <code>language</code>, <code>formatLocale</code>, <code>timeZone</code>, and <code>hourCycle</code> (<code>h11</code>, <code>h12</code>, <code>h23</code>, <code>h24</code>). Native Intl validates locale and zone identifiers. Language requests installed translations with English fallback; it never implies zone or currency. Pseudo locales are development-only. Settings → Language and region saves explicit browser-local overrides independently per field, not these defaults. Empty Regional format and Time zone fields inherit the gateway value if configured, otherwise the browser’s value; the source and value appear below each field. Clear a field and apply to resume inheritance, or choose <strong>Use defaults</strong> to clear all local overrides. Existing saved snapshots remain explicit overrides until cleared. Not project-local or selected-machine configuration. Omitted fields inherit lower layers; <code>{}</code> adds no overrides, so use reset/unset to remove saved fields. <code>PI_WEB_DEFAULT_LOCALIZATION</code> enforces only supplied fields, preserving saved device choices.</td>
 <td>Reload tab; no service restart</td>
 </tr>
 <tr>
@@ -300,7 +303,7 @@
 <th scope="row">Quiet mode<br><code>quietMode</code></th>
 <td>Global gateway; not project-local</td>
 <td>Off</td>
-<td>Collapse agent activity in the transcript into one expandable <strong>live events</strong> / <strong>events</strong> summary line instead of expanding tool calls, thinking, results, and skill loads while the agent works. Conversation text, question forms, and tool output images are unaffected. Turn it on in Settings → General → Chat display.</td>
+<td>Collapse agent activity in the transcript into one expandable <strong>live events</strong> / <strong>events</strong> summary line instead of expanding tool calls, thinking, results, and skill loads while the agent works. Conversation text, question forms, and tool output images are unaffected. Turn it on in Settings → Chat.</td>
 <td>Settings save / browser config refresh; no restart</td>
 </tr>
 <tr>
@@ -321,23 +324,23 @@
 <th scope="row">Desktop send key<br><code>shortcuts.composer.send.desktop</code></th>
 <td>Gateway</td>
 <td><code>Enter</code></td>
-<td>One key combination for sending from the composer at viewport widths above 760px when the primary pointer is not coarse.</td>
+<td>One key combination for sending from the composer when the browser does not report a coarse primary pointer, regardless of window width.</td>
 <td>Settings save / config refresh</td>
 </tr>
 <tr>
-<th scope="row">Touch or narrow-screen send key<br><code>shortcuts.composer.send.mobile</code></th>
+<th scope="row">Touch send key<br><code>shortcuts.composer.send.mobile</code></th>
 <td>Gateway</td>
 <td><code>Shift+Enter</code></td>
-<td>Send key when the primary pointer is coarse or the viewport is ≤760px. Enter inserts a newline by default; Shift+Enter requires an explicit Shift keydown to avoid mistaking touch autocapitalization for Shift. This keyboard exception does not affect control sizing.</td>
+<td>Send key when the primary pointer is coarse (typically a touchscreen), regardless of window width. Enter inserts a newline by default; Shift+Enter requires an explicit Shift keydown to avoid mistaking touch autocapitalization for Shift.</td>
 <td>Settings save / config refresh</td>
 </tr>
 </tbody></table></div>
-<details class="config-details"><summary>Default selection and shortcut rules</summary><ul><li>Model/thinking stars change new-session defaults, not the current session. Resumed sessions keep saved choices.</li><li>Project Pi settings, explicit startup choices, and per-model thinking settings can override defaults. If the default model is disabled, startup falls back to the first enabled model.</li><li><code>mod</code> means Ctrl or ⌘. App shortcuts support sequences; composer send bindings support one combination only.</li><li>Unassigned Enter/Shift+Enter insert newlines; Enter accepts a selected completion first. <code>null</code> disables keyboard submission, not the send button.</li><li>Existing browser-local Enter preferences remain the fallback until a composer binding is configured. Reset restores that fallback.</li></ul><p>App shortcuts do not start with unmodified or Shift-only keys while editing text. Avoid conflicting bindings and browser-reserved combinations. New bindings are saved in gateway config.</p></details>
+<details class="config-details"><summary>Default selection and shortcut rules</summary><ul><li>Model/thinking stars change new-session defaults, not the current session. Resumed sessions keep saved choices.</li><li>Project Pi settings, explicit startup choices, and per-model thinking settings can override defaults. If the default model is disabled, startup falls back to the first enabled model.</li><li><code>mod</code> means Ctrl or ⌘. App shortcuts support sequences; composer send bindings support one combination only.</li><li>Assign shortcuts to copy the selected session ID or link, or the selected workspace ID or path. These start unbound.</li><li>Unassigned Enter/Shift+Enter insert newlines; Enter accepts a selected completion first. <code>null</code> disables keyboard submission, not the send button.</li><li>Existing browser-local Enter preferences remain the fallback until a composer binding is configured. Reset restores that fallback.</li></ul><p>App shortcuts do not start with unmodified or Shift-only keys while editing text. Avoid conflicting bindings and browser-reserved combinations. New bindings are saved in gateway config.</p></details>
 <details class="config-details"><summary>Theme defaults and device choices</summary>
-<p>In <strong>Settings → General → Theme</strong>, choose a theme and <strong>Auto</strong> mode, then:</p>
-<ul><li><strong>Use on this device</strong> saves a choice for this browser only.</li><li><strong>Set as default</strong> shares a default without replacing existing device choices.</li><li><strong>Use the default</strong> clears this browser’s override.</li></ul>
+<p>In <strong>Settings → Appearance → Theme</strong>, choose where the change applies, pick a theme, and optionally select <strong>Follow system appearance</strong>.</p>
+<ul><li><strong>This browser:</strong> choose <strong>Save for this browser</strong> to save an override, or <strong>Use server default</strong> to clear it.</li><li><strong>Server default:</strong> choose <strong>Save server default</strong> to set the theme for browsers that follow the default. Saved browser choices stay unchanged.</li></ul>
 <p>Unless <code>PI_WEB_DEFAULT_THEME</code> enforces the theme, device choices take precedence over the configured default, then the built-in default (PI WEB Dark with Auto on). Enforcement locks theme controls and preserves the device choice for when policy is removed. Auto follows the device’s light/dark preference for paired themes; unpaired themes stay selected.</p>
-<p>The initial page includes the gateway default's details and CSS, including associated pair details and both variants' CSS for Auto. Accepting that theme needs no additional theme request. If the default requires legacy browser activation, the backend supplies Classic while preserving the intended preference. The app appears with the delivered palette; the browser then requests another theme if its saved choice needs one, or applies a legacy theme when its plugin activates. A failed or unavailable choice leaves the current palette usable without erasing the saved choice. General settings load the complete inventory once per dialog, with explicit retry on failure and normal HTTP caching. The browser-native loading screen covers initial application startup, not later browser overrides.</p>
+<p>The initial page includes the gateway default's details and CSS, including associated pair details and both variants' CSS for Auto. Accepting that theme needs no additional theme request. If the default requires legacy browser activation, the backend supplies Classic while preserving the intended preference. The app appears with the delivered palette; the browser then requests another theme if its saved choice needs one, or applies a legacy theme when its plugin activates. A failed or unavailable choice leaves the current palette usable without erasing the saved choice. Appearance settings load the complete inventory once per dialog, with explicit retry on failure and normal HTTP caching. The browser-native loading screen covers initial application startup, not later browser overrides.</p>
 <p>Device choices keep the existing localStorage key <code>pi-web-app-theme</code> and <code>{ themeId, auto }</code> format. Theme packages use declarative metadata and revision-qualified assets, not cached arbitrary CSS in localStorage or new config files. See <a href="plugins.md#css-first-themes">theme packages</a> for authoring and migration.</p>
 <p>The default belongs to the gateway, not a project or remote machine. Changes apply after settings save or browser config refresh, with no service restart.</p>
 <pre><code>{ "defaultTheme": { "themeId": "themes:pi-web-dark", "auto": true } }</code></pre>
@@ -376,7 +379,7 @@
 </details>
 </section>
 <section id="file-settings"><h2>Files &amp; uploads</h2>
-<p>Choose which external folders appear in Files and path completions, where uploads land, and where prompt attachments are saved. Edit machine defaults in <strong>Settings → General</strong>; use project config for repository-specific folders and access roots.</p>
+<p>Choose which external folders appear in Files and path completions, where uploads land, and where prompt attachments are saved. Edit machine defaults in <strong>Settings → Files and folders</strong>; use project config for repository-specific folders and access roots.</p>
 <p>Upload and attachment folders must stay inside the workspace. Direct file drops never overwrite existing files. Folder and access changes need no service restart; changing the upload size limit does.</p>
 <div class="callout warning"><strong>External paths are not an agent sandbox.</strong> The allowlist controls PI WEB browser/API file exposure, not the underlying agent’s or OS user’s permissions.</div>
 <details class="config-details"><summary>Technical reference: file access, destinations, and upload limits</summary>
@@ -431,8 +434,12 @@
 <details class="config-details"><summary>Path formats, overwrite behavior, and folder rules</summary><ul><li><strong>External roots:</strong> existing directories using absolute paths or <code>~</code>, such as <code>/opt/reference</code>, <code>~/SDKs</code>, or Windows absolute paths on Windows hosts. Relative roots are not supported; symlink escapes are rejected.</li><li><strong>Upload/attachment folders:</strong> nonempty workspace-relative paths. Absolute paths and <code>..</code> traversal are rejected.</li><li><strong>Uploads:</strong> create parent folders; existing files are preserved unless overwrite is enabled in the review dialog. Direct drops never overwrite.</li><li><strong>Upload dialog only:</strong> clear the destination field to upload that batch to the workspace root.</li><li><strong>Attachments API:</strong> an explicit per-request folder overrides the configured default.</li></ul></details>
 </details>
 </section>
+<section id="default-worktree-folder"><h2>Default worktree folder</h2>
+<p>Choose where new Git worktrees go in <strong>Settings → Files and folders</strong>. An absolute machine default adds a subfolder named for the project's root folder. Relative paths start at the registered project root, not the active worktree. A machine-local project override can use an absolute folder as-is. Changing the default leaves existing worktrees where they are.</p>
+<p>See the <a href="config.md#default-worktree-folder">configuration reference</a> for examples and <code>PI_WEB_DEFAULT_WORKTREE_FOLDER</code> enforcement.</p>
+</section>
 <section id="session-tools"><h2>Agent capabilities</h2>
-<p>In <strong>Settings → Session daemon</strong>, choose whether agents can start independent sessions, delegate to tracked subsessions, message other sessions, and ask you questions through browser forms. Tracked delegation also requires independent session spawning.</p>
+<p>In <strong>Settings → Agent permissions</strong>, choose whether agents can start independent sessions, delegate to tracked subsessions, message other sessions, and ask you questions through browser forms. Tracked delegation also requires independent session spawning.</p>
 <p>These changes require restarting the selected machine’s session daemon, interrupting active sessions and terminals. Dialog timeouts and environment guidance are configured in the machine’s config file.</p>
 <details class="config-details"><summary>Technical reference: agent tools, dialogs, and session naming</summary>
 <div class="table-scroll" role="region" aria-label="Agent capabilities and dialogs" tabindex="0">
@@ -489,6 +496,13 @@
 <td>Sessiond restart</td>
 </tr>
 <tr>
+<th scope="row"><span id="idle-session-runtime-eviction" class="reference-anchor"></span>Idle session runtime eviction<br><code>sessionIdleEvictionMs</code></th>
+<td>Machine config file or environment</td>
+<td><code>0</code> (off)</td>
+<td>Free memory and stop session-owned MCP processes after an idle period. For example, <code>21600000</code> is six hours. Saved conversations reopen on demand. Sessions being viewed or with work or input pending stay hosted.</td>
+<td>Sessiond restart</td>
+</tr>
+<tr>
 <th scope="row">Environment facts<br><code>environmentFacts</code></th>
 <td>Machine</td>
 <td><code>true</code></td>
@@ -498,7 +512,7 @@
 </tbody></table></div>
 <details class="config-details" id="session-naming"><summary>Session naming options</summary>
 <p><strong>Session naming</strong> is included with PI WEB and names new conversations from their first prompt. It also works in Pi’s terminal interface when using the same agent profile.</p>
-<p>To use another naming extension, remove <strong>Session naming</strong> through <strong>Settings → Pi packages</strong>. Reinstall it from <strong>Available packages</strong> to restore automatic naming. Package changes apply to new conversations.</p>
+<p>To use another naming extension, remove <strong>Session naming</strong> through <strong>Settings → Packages</strong>. Reinstall it from the same page to restore automatic naming. Package changes apply to new conversations.</p>
 <p>Configure naming in <code>&lt;active-agent-profile&gt;/session-naming/config.json</code> (normally <code>~/.pi/agent/session-naming/config.json</code>):</p>
 <pre><code>{ "model": "provider/model-id", "maxTokens": 2048, "thinkingLevel": "off", "timeoutMs": 90000 }</code></pre>
 <p>All fields are optional:</p>
@@ -543,7 +557,7 @@
 </details>
 </section>
 <section id="plugin-config"><h2>Plugins &amp; packages</h2>
-<p>Add capabilities through <strong>Settings → Pi packages</strong>. Then use <strong>Settings → PI WEB plugins</strong> to enable web integrations and check their status. Installation and enablement are separate operations.</p>
+<p>Use <strong>Settings → Packages</strong> to install Pi packages, enable web integrations, and check their status. Installation and enablement are separate operations.</p>
 <p><strong>Saved does not always mean active.</strong> Browser-only plugins need a tab reload; server-backed plugin changes need a manual session-daemon restart, then a tab reload. That restart interrupts sessions and terminals. Server plugins run as trusted code, not in isolation.</p>
 <p>For package choices and setup, see the <a href="plugins">plugin guide</a>.</p>
 <details class="config-details"><summary>Technical reference: plugin settings, activation, and recovery commands</summary>
@@ -661,11 +675,11 @@
 </tr>
 </tbody></table></div>
 <p><strong>Restart caution:</strong> <code>--restart</code> acts only for a recognized safe installation and can interrupt sessions. Config is saved first; follow manual guidance if restart fails.</p><p>Server plugins are trusted in-process code, not crash-isolated. <a href="plugins">Plugin guide →</a></p></details>
-<details class="config-details"><summary>Fleet compatibility and unavailable plugin UI</summary><ul><li>Upgrade the gateway and target together; mixed-version plugin operation is unsupported.</li><li>Restart updated web/API processes and target sessiond, then reload the browser.</li><li>By default, a paired UI is withheld when its package/settings do not match running server code, or the server plugin is unhealthy/incompatible.</li><li>The <code>npm run dev:web</code> launcher defaults the process-only <code>PI_WEB_DEV_PLUGIN_PAIRING</code> flag to <code>1</code>, allowing rebuilt plugin UI to use the running old backend. Set it to <code>0</code> for strict development pairing. It accepts <code>1</code>/<code>true</code> and <code>0</code>/<code>false</code> (case-insensitive); invalid values fail web/API startup. Other startup paths stay strict by default. Update-pending notices remain, and backend changes still need a daemon restart that can interrupt sessions and terminals. See <a href="plugins">plugin development and restart guidance</a>.</li></ul></details>
+<details class="config-details"><summary>Fleet compatibility and unavailable plugin UI</summary><ul><li>Upgrade the gateway and target together; mixed-version plugin operation is unsupported.</li><li>Restart updated web/API processes and target sessiond, then reload the browser.</li><li>Changes that PI WEB can identify as browser-only need only a tab reload. If a local plugin’s backend also changed, the rebuilt UI can use the running backend until you restart it.</li><li>The <code>npm run dev:web</code> launcher sets <code>PI_WEB_DEV_PLUGIN_PAIRING</code> to <code>1</code> by default, allowing mixed builds for distributed packages too. Set it to <code>0</code> to use the normal distributed-package pairing rules. See <a href="plugins.md#local-development">plugin development and restart guidance</a>.</li></ul></details>
 </details>
 </section>
 <section id="network"><h2>Networking &amp; deployment</h2>
-<p>Use <strong>Settings → General → Allowed hostnames</strong> to choose which hostnames can reach the gateway. Bind address and port control where the web service listens. For remote access and proxy setup, follow the <a href="remote-first">remote access guide</a>.</p>
+<p>Use <strong>Settings → Network → Allowed hostnames</strong> to choose which hostnames can reach the gateway. Bind address and port control where the web service listens. For remote access and proxy setup, follow the <a href="remote-first">remote access guide</a>.</p>
 <div class="callout warning"><strong>Hostname checks are not authentication.</strong> Before exposing PI WEB remotely, protect HTTP and WebSocket traffic with authentication. Leaving the hostname policy undecided or accepting any hostname disables application-level DNS-rebinding protection.</div>
 <p>Hostname-policy changes need a web/API restart and, if running, a development UI restart—not a daemon restart. Include the address you use now to avoid losing access. Saving settings alone never restarts a service.</p>
 <details class="config-details"><summary>Technical reference: networking, request security, and service restarts</summary>
@@ -709,13 +723,16 @@
 <td>Development UI restart. No sessiond restart.</td>
 </tr>
 </tbody></table></div>
+<h3 id="service-logging">Service logging</h3>
+<p>To log completed HTTP requests on a machine, set <code>httpAccessLog</code> to <code>true</code> (default: <code>false</code>). Use <code>logLevel</code> of <code>info</code> (the default), <code>debug</code>, or <code>trace</code> to see them. The higher thresholds <code>warn</code>, <code>error</code>, and <code>fatal</code> hide access records. <code>silent</code> disables the service logger. These levels apply to Fastify/Pino, not independent console, plugin, or child-process output. Restart web/API and sessiond on that machine after changing either setting.</p>
+<p>Match the <code>x-request-id</code> response header to the <code>reqId</code> in the gateway and local daemon logs. The gateway generates its own ID; remote gateways generate theirs. Keep the daemon private: a request ID is not authentication. Access records identify routes by template and omit raw URLs, concrete parameters, queries, hosts, headers, and bodies. Other diagnostics may contain details. See <a href="config.md#service-logging">service logging</a> for fields, exclusions, and ID forwarding.</p>
 <p id="deployment-paths"><strong>Serving at a URL prefix?</strong> No config key is needed. The proxy must redirect to a trailing slash and strip the prefix before forwarding HTTP and WebSocket traffic. <a href="install#reverse-proxy-prefix">Reverse-proxy example →</a></p>
 <h3 id="restart-services">Restarting from PI WEB</h3>
 <p>Open <strong>Restart…</strong> from the actions menu, choose <strong>Web service</strong>, <strong>Session daemon</strong>, or <strong>Both services</strong>, and select <strong>Run in terminal</strong>. The dialog names the selected machine and opens its displayed command in that machine's maintenance terminal. A missing targeted command disables that choice rather than restarting additional services.</p>
 <p><strong>Updates</strong> and <strong>Settings</strong> offer direct restart buttons without another confirmation dialog. Read the machine, service, and interruption warning before clicking. Updates targets its selected machine. Gateway network/hostname settings target the gateway's web service; session-daemon and server-plugin settings target the machine selected inside Settings, which can differ from the sidebar. Saving settings alone never starts a restart. All entry points use the same core restart handling and the target machine's installation-specific commands. Updates disables restart buttons while preparing the command and opening its terminal; pending feedback ends at terminal acceptance, not restart completion.</p>
 <p>Web-only restart preserves agent sessions. Restarting the daemon interrupts agent work and terminals; the dialog shows a simple activity hint. Check terminal output for errors. The command owns the restart: the dialog does not track completion or retry it. If the daemon restart closes the terminal or web does not return, use your installation's service controls to inspect and recover it. After hostname-policy changes, reconnect using an allowed address and refresh the page.</p>
 <h3 id="browser-request-security">Browser request security</h3>
-<p>Choose one gateway <code>hostAccess</code> policy for both production and development in <strong>Settings → General → Allowed hostnames</strong>:</p>
+<p>Choose one gateway <code>hostAccess</code> policy for both production and development in <strong>Settings → Network → Allowed hostnames</strong>:</p>
 <ul>
 <li>No effective <code>hostAccess</code> (default): web/API hostname restrictions remain off, and the development UI keeps its legacy <code>allowedHosts</code> behavior. A persistent notice asks you to choose a policy.</li>
 <li><code>{"mode":"restricted","hosts":["pi.example.com"]}</code>: both servers allow local addresses and listed hostnames.</li>
@@ -865,10 +882,11 @@
 <p>Set <code>sessionArchive.directory</code> in the global config file to choose where new session archives are written. It defaults to <code>$PI_WEB_DATA_DIR/archived-sessions</code>. Project-local overrides are not supported.</p>
 <pre><code>{ "sessionArchive": { "directory": "/srv/pi-web/archives" } }</code></pre>
 <p><code>PI_WEB_SESSION_ARCHIVE</code> accepts a JSON object such as <code>{"directory":"/srv/pi-web/archives"}</code>. The nonempty <code>PI_WEB_SESSION_ARCHIVE_DIR</code> path alias wins over both JSON environment policy and config files; an empty alias is ignored. Relative paths resolve against the process working directory. Use an absolute path for a predictable destination; do not rely on tilde expansion.</p>
-<p>Restart the session daemon on the affected machine after changing either value. Only the destination for new archives changes: the index stays at <code>$PI_WEB_DATA_DIR/archived-sessions.json</code>, existing records keep their stored paths, and no migration occurs. Edit the global config file or daemon environment directly.</p>
+<p>Without a shared root, changing the directory only affects new archive files; the index stays at <code>$PI_WEB_DATA_DIR/archived-sessions.json</code>. Edit the global config file or daemon environment directly and restart the session daemon.</p>
+<p>To share archives between local instances, keep their PI WEB data directories separate and set <code>sessionArchive.root</code> or <code>PI_WEB_SESSION_ARCHIVE='{"root":"/shared/pi-web/archive"}'</code> on each. Mount the same writable local directory at the same absolute path. It holds the index, write lock, and default directory for new archive files. Upgrade all participating daemons before sharing the store. Existing records keep their paths; see the <a href="config.md#share-an-archive-between-local-instances">migration, lock recovery, and filesystem guidance</a>.</p>
 </details>
 <details class="config-details"><summary>Changing directories or running a second instance</summary><ul><li><strong>State migration:</strong> a new PI WEB data directory starts with empty registries and no archive index. Changing paths does not migrate data; archive records retain their stored paths. See <a href="#session-archive-directory">archive path rules</a>.</li><li><strong>Second instance:</strong> use a distinct data directory, daemon endpoint, and web port. One live session daemon owns each data directory.</li><li><strong>Agent state:</strong> uses the bundled Pi SDK’s data layout. PI WEB does not convert profiles or move PI WEB-managed archives when the agent directory changes.</li><li><strong>Active paths:</strong> changing Pi state or session paths requires a sessiond restart; web/API-only restarts do not apply it. Sessions, terminals, and package operations use the daemon’s active paths. If those paths are unavailable, profile-dependent operations are unavailable too.</li></ul></details>
-<details class="config-details"><summary>Environment inherited by agent processes</summary><ul><li>Agent shells, terminals, and child sessions inherit the daemon environment, including its Pi state paths.</li><li><code>NODE_ENV</code> and <code>PORT</code> are removed so they do not interfere with development commands.</li><li><code>PI_WEB_SESSION=1</code> marks nested processes. Inherited <code>PI_WEB_*</code> values still point to the hosting instance. Use a separate data directory, daemon endpoint, and web port for a second instance.</li><li>Do not restart the hosting session daemon from inside an active session you need to preserve.</li><li><code>environmentFacts</code> includes nesting and deployment guidance in session system prompts by default. Set it to <code>false</code>, or use <code>PI_WEB_ENVIRONMENT_FACTS=false</code>, to omit that guidance. Restart sessiond after changing it.</li></ul></details>
+<details class="config-details"><summary>Environment inherited by agent processes</summary><ul><li>Agent shells, terminals, and child sessions inherit the daemon environment, including its Pi state paths.</li><li><code>NODE_ENV</code> and <code>PORT</code> are removed so they do not interfere with development commands.</li><li><code>PI_WEB_SESSION=1</code> marks nested processes. Inherited <code>PI_WEB_*</code> values still point to the hosting instance. Use a separate data directory, daemon endpoint, and web port for a second instance.</li><li>Do not restart the hosting session daemon from inside an active session you need to preserve.</li><li><code>environmentFacts</code> includes PI WEB guidance in session system prompts by default, including workspace file links, nesting, and deployment. Set it to <code>false</code>, or use <code>PI_WEB_ENVIRONMENT_FACTS=false</code>, to omit that guidance. Restart sessiond after changing it.</li></ul></details>
 </details>
 </section>
 <section id="managed-mcp"><h2>Connect MCP tools</h2>
@@ -989,7 +1007,7 @@
 <p>Pi virtual models are unsupported, including from global extensions. Disable the extension’s virtual-model feature and select a physical model instead; restarting the daemon does not enable virtual models.</p>
 <h3 id="mcp-server-sign-in-and-sign-out">MCP server sign-in and sign-out</h3>
 <p>Select a nonarchived session, then choose <strong>MCP login</strong> or <strong>MCP logout</strong> from <strong>Actions</strong>. Each action asks you to select an eligible server, even when only one is available. MCP actions are separate from model-provider authentication; the provider dialogs have no MCP footer.</p>
-<p>Alternatively, open <strong>Settings → MCP</strong> to see enabled OAuth-eligible servers for the selected session on the settings machine. Each server has <strong>Login</strong> and <strong>Logout</strong> controls that target it directly, without another server picker. Disabled servers, servers using header-based authentication, and stdio servers are not listed as OAuth authentication candidates.</p>
+<p>Alternatively, open <strong>Settings → MCP</strong> to see enabled OAuth-eligible servers for the selected session. The page shows the session and its machine. Each server has <strong>Login</strong> and <strong>Logout</strong> controls that target it directly, without another server picker. Disabled servers, servers using header-based authentication, and stdio servers are not listed as OAuth authentication candidates.</p>
 <p>Both entry points use the same MCP dialog flow, showing the chosen server and Pi’s progress and outcome without switching to Chat. They require an idle session in a trusted workspace with Pi’s built-in MCP command enabled. Finish the current MCP authentication operation before starting another on the same machine.</p>
 <p>Pi can reuse valid or refreshable credentials without asking you to authorize again. No browser prompt may mean credentials were reused; it is not proof of success. Read Pi’s messages for the outcome: <strong>Operation finished</strong> means the command ended, not that login succeeded. There is no force-reauthorization or switch-account control.</p>
 <p>If Pi provides an authorization link, open it and complete authentication in your browser. If the callback cannot reach the runtime—for example, with a remote or container deployment—paste the full redirected URL into the dialog when prompted.</p>
@@ -1047,6 +1065,16 @@ PI_WEB_PLUGINS='{"git":{"settings":{"workspaceDiscoveryHooks":false}}}'</code></
 <td>Legacy development-only fallback when <code>hostAccess</code> is absent. JSON <code>true</code> or string array; legacy <code>true</code>/comma-separated hosts also accepted. See <a href="#host-access-migration">migration to the shared policy</a>. The <a href="#origin-checks">Origin guard</a> remains active regardless of policy.</td>
 </tr>
 <tr>
+<th scope="row"><code>logLevel</code></th>
+<td><code>PI_WEB_LOG_LEVEL</code></td>
+<td>Minimum <a href="#service-logging">service log level</a>. Default: <code>info</code>.</td>
+</tr>
+<tr>
+<th scope="row"><code>httpAccessLog</code></th>
+<td><code>PI_WEB_HTTP_ACCESS_LOG</code></td>
+<td>Enable <a href="#service-logging">HTTP access logging</a> at info level. Default: <code>false</code>.</td>
+</tr>
+<tr>
 <th scope="row"><code>maxUploadBytes</code></th>
 <td><code>PI_WEB_MAX_UPLOAD_BYTES</code></td>
 <td>Bytes</td>
@@ -1054,7 +1082,7 @@ PI_WEB_PLUGINS='{"git":{"settings":{"workspaceDiscoveryHooks":false}}}'</code></
 <tr>
 <th scope="row"><code>sessionArchive</code></th>
 <td><code>PI_WEB_SESSION_ARCHIVE</code></td>
-<td>JSON object, e.g. <code>{"directory":"/srv/archives"}</code></td>
+<td>JSON object, e.g. <code>{"root":"/shared/pi-web/archive"}</code> or <code>{"directory":"/srv/archives"}</code></td>
 </tr>
 <tr>
 <th scope="row"><code>sessionArchive.directory</code></th>
@@ -1095,6 +1123,7 @@ PI_WEB_PLUGINS='{"git":{"settings":{"workspaceDiscoveryHooks":false}}}'</code></
 <tr><th scope="row"><code>showMessageTimestamps</code></th><td><code>PI_WEB_SHOW_MESSAGE_TIMESTAMPS</code></td><td><code>0 | 1 | true | false</code></td></tr>
 <tr><th scope="row"><code>defaultStreamingBehavior</code></th><td><code>PI_WEB_DEFAULT_STREAMING_BEHAVIOR</code></td><td><code>steer</code> or <code>followUp</code></td></tr>
 <tr><th scope="row"><code>extensionDialogsTimeoutMs</code></th><td><code>PI_WEB_EXTENSION_DIALOGS_TIMEOUT_MS</code></td><td>Integer milliseconds from <code>0</code> through <code>2147483647</code>; <code>0</code> waits forever</td></tr>
+<tr><th scope="row"><code>sessionIdleEvictionMs</code></th><td><code>PI_WEB_SESSION_IDLE_EVICTION_MS</code></td><td>Non-negative safe integer in milliseconds; <code>0</code> disables eviction</td></tr>
 <tr><th scope="row"><code>basePaths</code></th><td><code>PI_WEB_BASE_PATHS</code></td><td>JSON string array</td></tr>
 <tr><th scope="row"><code>pathAccess</code></th><td><code>PI_WEB_PATH_ACCESS</code></td><td>JSON object, e.g. <code>{"allowedPaths":[]}</code></td></tr>
 <tr><th scope="row"><code>uploads</code></th><td><code>PI_WEB_UPLOADS</code></td><td>JSON object with <code>defaultFolder</code></td></tr>

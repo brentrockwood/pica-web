@@ -124,6 +124,7 @@ function createContext(statePatch: Partial<AppState> = {}) {
     selectMainView: vi.fn((view: AppState["mainView"]) => { calls.push(`selectMainView:${view}`); }),
     selectWorkspaceTool: vi.fn((tool: QualifiedContributionId) => { calls.push(`selectWorkspaceTool:${tool}`); }),
     openTerminal: vi.fn((options?: { terminalId?: string | undefined }) => { calls.push(`openTerminal:${options?.terminalId ?? ""}`); }),
+    // oxlint-disable-next-line typescript/no-deprecated -- Fakes implement the full host action contract, including the deprecated alias.
     refreshFiles: vi.fn(() => { calls.push("refreshFiles"); }),
     refreshWorkspacePanels: vi.fn(() => { calls.push("refreshWorkspacePanels"); }),
     refreshAppData: vi.fn(() => { calls.push("refreshAppData"); }),
@@ -131,6 +132,8 @@ function createContext(statePatch: Partial<AppState> = {}) {
     deleteWorkspace: vi.fn(() => { calls.push("deleteWorkspace"); }),
     startSession: vi.fn(() => { calls.push("startSession"); }),
     archiveSession: vi.fn(() => { calls.push("archiveSession"); }),
+    archiveSessionWithDescendants: vi.fn(),
+    restoreSession: vi.fn(),
     reloadSession: vi.fn(() => { calls.push("reloadSession"); }),
     deleteCachedNewSession: vi.fn(() => { calls.push("deleteCachedNewSession"); }),
     stopActiveWork: vi.fn(() => { calls.push("stopActiveWork"); }),
@@ -1567,6 +1570,8 @@ describe("PluginRegistry", () => {
 
     expect(shortcuts).toEqual(expect.arrayContaining([
       ["core:actions.show", "mod+k"],
+      ["core:prompt.focus", "w c"],
+      ["core:settings.open", "w ,"],
       ["core:session.stop", "mod+."],
     ]));
     expect(new Set(shortcuts.map(([, shortcut]) => shortcut)).size).toBe(shortcuts.length);

@@ -75,7 +75,7 @@ export function createCompanionBackend(
 type MaybePromise<T> = T | Promise<T>;
 
 /** Public server entry exported by a package's `serverModule`. */
-// eslint-disable-next-line @typescript-eslint/no-deprecated -- The host intentionally accepts supported legacy entries.
+// oxlint-disable-next-line typescript/no-deprecated -- The host intentionally accepts supported legacy entries.
 export type PiWebServerPlugin = LegacyPiWebServerPlugin | PiWebServerPluginV5;
 
 export interface PiWebServerPluginV5 {
@@ -122,6 +122,8 @@ export interface ServerPluginActivationContextV5 {
   /**
    * Execute an argv-based command through host-owned output and time bounds.
    * The caller must forward the signal for its current bounded operation.
+   * Cancellation requests termination of the process group on POSIX and the direct
+   * child on Windows. Rejection does not guarantee that descendants have exited.
    */
   readonly execFile: (request: ServerPluginExecFileRequest) => Promise<ServerPluginExecFileResult>;
   /**

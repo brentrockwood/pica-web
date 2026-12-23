@@ -16,7 +16,7 @@ export interface PluginLocalization extends LocalizationReader {
   /** Attach live language/catalog updates to a Lit host. */
   controller(host: ReactiveControllerHost): ReactiveController;
 }
-import type { DeleteWorkspaceFileResponse, FileContentResponse, FileTreeResponse, MachineKind, PluginBackend, PluginPeer, MoveWorkspaceFileOptions, MoveWorkspaceFileResponse, PiWebStatusResponse, PluginCapability, PluginCapabilityProvision, MaintenanceTerminalCommandRun, TerminalCommandRunHandle, WorkspaceProviderMetadata, WorkspaceRemovalPresentation, WriteWorkspaceFileOptions, WriteWorkspaceFileResponse } from "./shared/pluginApiTypes.js";
+import type { DeleteWorkspaceDirectoryOptions, DeleteWorkspaceFileResponse, FileContentResponse, FileTreeResponse, MachineKind, PluginBackend, PluginPeer, MoveWorkspaceDirectoryResponse, MoveWorkspaceFileOptions, MoveWorkspaceFileResponse, PiWebStatusResponse, PluginCapability, PluginCapabilityProvision, MaintenanceTerminalCommandRun, TerminalCommandRunHandle, WorkspaceTerminalCommandRunHandle, WorkspaceProviderMetadata, WorkspaceRemovalPresentation, WorkspaceTreeMetadataMode, WriteWorkspaceFileOptions, WriteWorkspaceFileResponse } from "./shared/pluginApiTypes.js";
 
 export type {
   FileContentMediaType,
@@ -52,13 +52,17 @@ export type {
   MaintenanceTerminalCommandRun,
   TerminalCommandRun,
   TerminalCommandRunHandle,
+  WorkspaceTerminalCommandRunHandle,
   TerminalCommandRunStatus,
   WorkspaceProviderCapabilities,
   WorkspaceProviderMetadata,
   WorkspaceRemovalPresentation,
+  WorkspaceTreeMetadataMode,
   WriteWorkspaceFileOptions,
   WriteWorkspaceFileResponse,
+  DeleteWorkspaceDirectoryOptions,
   DeleteWorkspaceFileResponse,
+  MoveWorkspaceDirectoryResponse,
   MoveWorkspaceFileOptions,
   MoveWorkspaceFileResponse,
 } from "./shared/pluginApiTypes.js";
@@ -68,7 +72,7 @@ import type { PluginCatalogV1 } from "./shared/pluginCatalogTypes.js";
 export type { PluginSessionLifecycleV1, PluginSessionLifecycleV2, PluginSessionLifecycleState, PluginSessionLifecycleOptions } from "./shared/pluginSessionLifecycleTypes.js";
 import type { PluginSessionLifecycleV1, PluginSessionLifecycleV2 } from "./shared/pluginSessionLifecycleTypes.js";
 
-// eslint-disable-next-line @typescript-eslint/no-deprecated -- The host intentionally accepts supported legacy entries.
+// oxlint-disable-next-line typescript/no-deprecated -- The host intentionally accepts supported legacy entries.
 export type PiWebPlugin = LegacyPiWebPlugin | PiWebPluginV5;
 
 /** Current browser entrypoint. Existing contribution kinds and lifecycle behavior are unchanged. */
@@ -136,7 +140,26 @@ export interface PluginContributionsV5 extends Omit<PluginContributions, "action
   workspacePanels?: WorkspacePanelContributionV5[];
   workspaceLabels?: WorkspaceLabelContributionV5[];
   sessionLabels?: SessionLabelContributionV5[];
+  composerModelControls?: ComposerModelControlContribution[];
   messageActions?: MessageActionContributionV5[];
+}
+
+export interface ComposerModelControlContext {
+  readonly machineId: string;
+  readonly projectId: string;
+  readonly workspaceId: string;
+  readonly sessionId: string;
+  readonly model: { readonly provider: string; readonly id: string };
+  /** This plugin's paired backend on the session's machine, if available. */
+  readonly backend?: PluginBackend;
+  /** Aborted when the composer unmounts, the target changes, or the contribution is removed. */
+  readonly signal: AbortSignal;
+}
+
+export interface ComposerModelControlContribution {
+  readonly id: LocalContributionId;
+  /** Return a fresh, detached control for the active model, or omit it with undefined. */
+  readonly create: (context: ComposerModelControlContext) => HTMLElement | undefined;
 }
 
 export type PluginActionV5 = Omit<PluginAction, "enabled" | "disabledReason" | "run"> & {
@@ -247,7 +270,10 @@ export interface ContentRendererContribution {
   fileExtensions?: readonly string[];
   /** Defaults to manual: render is not called until the user chooses Render. */
   renderMode?: "manual" | "automatic";
-  /** Synchronous Lit template; own async work and activation efficiency in a component and honor signal. */
+  /**
+   * Synchronous Lit template; own async work and activation efficiency in a component and honor signal.
+   * Height reservation uses the same `content-layout-pending` and `content-layout-settled` events as v5.
+   */
   render(input: ContentRendererInput): TemplateResult;
 }
 
@@ -262,6 +288,19 @@ export interface ContentRendererContributionV5 extends Omit<ContentRendererContr
   title?: string;
   /** Synchronous eligibility; replaces absent selectors or further restricts declared selectors. */
   supports?(request: Readonly<ContentRenderRequest>): boolean;
+  /**
+   * Synchronous Lit template; own async work in a component and honor `signal`.
+   *
+   * A view switch keeps the previous content height so a short loading state
+   * does not move the transcript. Dispatch bubbling, composed
+   * `content-layout-pending` from the preview while its settled size is not yet
+   * in the document, then `content-layout-settled` once that size is committed.
+   * Send pending before the next animation frame after mounting; otherwise the
+   * host releases the hold on that frame. Leaving the view or calling `fail`
+   * also releases it on the next frame, without waiting for settlement. An
+   * aborted render that stays selected and has already reported pending keeps
+   * the hold until it settles, fails, or the reader leaves.
+   */
   render(input: ContentRendererInputV5): TemplateResult;
 }
 
@@ -538,6 +577,8 @@ export interface PluginProjects {
   listProjects(): Promise<readonly PluginProject[]>;
   /** Suggest directories matching a path query using the host's project picker rules. */
   suggestDirectories(query: string): Promise<readonly PluginProjectDirectorySuggestion[]>;
+  /** Parent folder resolved on this machine. A suggestion is not a saved convention. Absent on older hosts. */
+  getWorktreeFolder?(projectId: string): Promise<{ readonly path: string; readonly configured: boolean }>;
 }
 
 /** Selected conversation snapshot, scoped to PluginRuntimeState.selectedMachine. */
@@ -705,6 +746,8 @@ export interface PluginRuntimeContext {
   /** Invalidate plugin workspace-panel data for the selected workspace, optionally targeting one qualified panel id. */
   refreshWorkspacePanels: (panelId?: QualifiedContributionId) => void | Promise<void>;
   refreshAppData: () => void | Promise<void>;
+  /** Re-list the project captured by this context on its machine without navigating. Absent on older hosts. */
+  refreshProjectWorkspaces?: () => void | Promise<void>;
   /** Force a fresh PI WEB release check on the selected machine. Optional for compatibility with older hosts. */
   checkForPiWebUpdates?: () => void | Promise<void>;
   reloadPage: () => void;
@@ -750,7 +793,7 @@ export interface MessageActionFeedback {
   readonly icon?: TemplateResult;
 }
 
-// eslint-disable-next-line @typescript-eslint/no-invalid-void-type -- Preserve existing void callbacks while allowing opt-in feedback.
+// oxlint-disable-next-line typescript/no-invalid-void-type -- Preserve existing void callbacks while allowing opt-in feedback.
 export type MessageActionResult = void | MessageActionFeedback;
 
 interface MessageActionDefinition<AvailabilityContext, Context> {
@@ -803,6 +846,8 @@ export interface PluginAction {
   /** Former qualified action ids whose saved shortcut preference should still apply. */
   shortcutAliases?: QualifiedContributionId[];
   group?: string;
+  /** The first enabled workspace-create action also appears as a + in the Workspaces heading. */
+  placement?: "workspace-create";
   enabled?: (context: PluginRuntimeContext) => boolean;
   /** Explain why a disabled action is visible but unavailable. */
   disabledReason?: (context: PluginRuntimeContext) => string | undefined;
@@ -822,6 +867,8 @@ export interface Workspace {
 
 export interface WorkspaceFileRequestOptions {
   readonly signal?: AbortSignal;
+  /** Directory listing detail. `none` skips per-entry size and modification time. */
+  readonly metadata?: WorkspaceTreeMetadataMode;
 }
 
 export interface WorkspaceFileReferenceOptions {
@@ -857,11 +904,13 @@ export interface WorkspaceFiles {
    *  Works for local and federated machines. Rejects when the directory does not
    *  exist or cannot be read, matching readFile error behavior. */
   listFiles(path: string): Promise<FileTreeResponse>;
-  /** Write content to a workspace file. Creates intermediate directories by default. */
+  /** Write content to a workspace file. Creates intermediate directories by default.
+   *  A symlink updates its existing target inside the workspace; other links are refused. */
   writeFile(path: string, content: string | Uint8Array, options?: WriteWorkspaceFileOptions): Promise<WriteWorkspaceFileResponse>;
-  /** Delete a file from the workspace. Idempotent — returns { existed: false } if it does not exist. */
+  /** Delete a file or symlink, never a symlink's target. Idempotent — returns { existed: false } if it does not exist. */
   deleteFile(path: string): Promise<DeleteWorkspaceFileResponse>;
-  /** Move or rename a file within the workspace. Default overwrite: false. */
+  /** Move or rename a file or symlink entry within the workspace; a symlink is moved, not its target.
+   *  Default overwrite: false, checked before the rename rather than reserved. */
   moveFile(fromPath: string, toPath: string, options?: MoveWorkspaceFileOptions): Promise<MoveWorkspaceFileResponse>;
 }
 
@@ -877,6 +926,14 @@ export interface WorkspaceFilesCapabilityV1 extends WorkspaceFiles {
   readonly maxInlinePreviewBytes: number;
   readFile(path: string, options?: WorkspaceFileRequestOptions): Promise<FileContentResponse>;
   listFiles(path: string, options?: WorkspaceFileRequestOptions): Promise<FileTreeResponse>;
+  /** Delete an empty workspace directory, or opt in to removing its contents with `recursive: true`.
+   *  The workspace root is refused. Symlinks are unlinked without deleting their targets.
+   *  A missing entry returns `{ existed: false }`. Feature-detect on older hosts. */
+  deleteDirectory?(path: string, options?: DeleteWorkspaceDirectoryOptions): Promise<DeleteWorkspaceFileResponse>;
+  /** Move or rename a directory using workspace-relative paths. Source symlinks are refused.
+   *  The destination parent must exist. An empty destination directory may be replaced.
+   *  Feature-detect on older hosts. */
+  moveDirectory?(fromPath: string, toPath: string): Promise<MoveWorkspaceDirectoryResponse>;
   /** Return a browser-ready URL already resolved by the host for this deployment and machine. */
   previewUrl(path: string, options?: WorkspaceFileReferenceOptions): string;
   /** Return a browser-ready download URL already resolved by the host for this deployment and machine. */
@@ -916,7 +973,7 @@ export interface WorkspaceTerminalCommandInput {
 
 export interface WorkspacePanelTerminal {
   open(options?: { terminalId?: string | undefined }): void;
-  runCommand(input: WorkspaceTerminalCommandInput): Promise<TerminalCommandRunHandle>;
+  runCommand(input: WorkspaceTerminalCommandInput): Promise<WorkspaceTerminalCommandRunHandle>;
 }
 
 export interface MaintenanceTerminal {
@@ -931,6 +988,8 @@ export interface WorkspacePanelNavigationV1 {
   readonly contributionId: QualifiedContributionId;
   readonly query: Readonly<Record<string, string | readonly string[]>>;
   set(key: string, value: ContributionQueryValue | undefined | null, options?: { replace?: boolean | undefined }): void;
+  /** Update several local keys in one history entry. Null or undefined removes a key. Omitted by older hosts. */
+  patch?(values: Readonly<Record<string, ContributionQueryValue | undefined | null>>, options?: { replace?: boolean | undefined }): void;
 }
 
 export interface WorkspacePanelContext extends WorkspaceContext {
@@ -954,7 +1013,7 @@ export interface ApplicationPanelContext {
   terminal?: WorkspacePanelTerminal;
   /** Runs on this machine in PI WEB's maintenance directory, independent of workspace selection. Omitted by older hosts. */
   maintenanceTerminal?: MaintenanceTerminal;
-  /** Contribution-scoped workspace queries; present only when a workspace is selected. */
+  /** Contribution-scoped query state. Without a workspace, present for the selected or default panel. Older hosts require a workspace. */
   navigation?: WorkspacePanelNavigationV1;
   navigate: PluginNavigate;
   prompt: PluginPromptEditor;

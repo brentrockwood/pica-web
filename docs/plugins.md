@@ -81,6 +81,18 @@ Application-panel command helpers keep their execution scope explicit. `context.
 
 Older hosts may omit application tabs or maintenance commands; update PI WEB to use them.
 
+### Dismiss a completed workspace command
+
+Workspace terminal commands are kept in Terminal history by default, even with `open: false`. To discard a run your plugin no longer needs, call `dismiss()` on the handle returned by that `context.terminal.runCommand()` call. For example, keep failed probes available for diagnosis:
+
+```ts
+const handle = await context.terminal.runCommand({ title: "Check Git status", command: "git status --short", open: false });
+const result = await handle.completed;
+if (result.status === "succeeded") await handle.dismiss?.();
+```
+
+`dismiss()` waits for the run to finish, removes it from history, and closes its terminal if it still belongs to the run. It leaves a terminal alone if the user continued it as an interactive shell. The method acts only on its own run; a run ID from history is not enough to dismiss a run. Maintenance commands do not offer dismissal. Older Terminal peers omit `dismiss()` and retain the run.
+
 ### Restart services on a machine
 
 Browser v5 action and application-panel contexts optionally expose `context.lifecycle`. Its `requestRestart()` opens the host's restart dialog on the context's captured machine. Pass `{ services: "web" | "sessiond" | "both" }` to preselect services. For a direct user-facing button, pass an explicit service choice and `confirm: false`; identify the machine and services and show the interruption warning beside that control.
@@ -97,17 +109,19 @@ Plugins can publish namespaced session metadata to identify workflows and link t
 
 Only deliberately published session metadata is exposed, not arbitrary Pi custom entries. Keep secrets and private extension state out of it. Namespaces organize data rather than enforce ownership or authorization, and plugins must validate their own schema and render values as untrusted input. Browser API v4 remains unchanged; older hosts omit the field.
 
+A hosted Pi extension can prepare a metadata update by emitting `pi-web:session-ui-metadata-draft:v1` with `{ namespace, value, accept }`. Use a JSON object for `value` to replace that namespace or `null` to remove it. The host synchronously calls `accept` with a validated custom-entry draft. Commit that draft with the relevant turn-end entries, or pass its `customType` and `data` to `pi.appendEntry` in a command. Updates apply in commit order and affect only the named namespace. The total metadata must stay within 16 KiB; updates that would exceed that limit when applied are ignored. An older host may not answer; treat the update as optional. Preparing the draft alone does not publish it.
+
 ### MCP manager
 
 The bundled `@jmfederico/pi-mcp-manager` package (`pi-packages/mcp-manager`) provides the **MCP** tab through plugin ID `mcp-manager`. It is enabled by default and follows the selected machine. Its thin Pi extension loads configured servers in standalone Pi TUI sessions and PI WEB without a web runtime dependency. Management controls exist only in the web plugin; the package adds no TUI management commands.
 
-The package follows [one-time provisioning](#one-time-package-provisioning). Remove it through **Settings → Pi packages** and reload idle sessions to stop loading its servers; reinstall from **Available packages** to restore it. Disabling only the PI WEB plugin hides management while the installed extension continues loading servers. Native Pi MCP configuration and authentication remain Pi-owned.
+The package follows [one-time provisioning](#one-time-package-provisioning). Remove it through **Settings → Packages** and reload idle sessions to stop loading its servers; reinstall it from the same page to restore it. Disabling only the PI WEB plugin hides management while the installed extension continues loading servers. Native Pi MCP configuration and authentication remain Pi-owned.
 
 See [managed MCP configuration](config.md#managed-mcp) for package-owned global/project files, environment enforcement, trust, and manual migration.
 
 ### Automatic session naming
 
-The bundled **Session naming** Pi extension (`@jmfederico/pi-session-naming`) names each new conversation from its first prompt in PI WEB and the TUI. Remove it through **Settings → Pi packages** to use another naming extension; reinstall it from **Available packages** to restore naming.
+The bundled **Session naming** Pi extension (`@jmfederico/pi-session-naming`) names each new conversation from its first prompt in PI WEB and the TUI. Remove it through **Settings → Packages** to use another naming extension; reinstall it from the same page to restore naming.
 
 See [Session naming configuration](config.md#session-naming) for model, token-budget, thinking-level, and timeout settings, plus migration from the old core settings.
 
@@ -125,7 +139,7 @@ They appear only in the session list, not the top Session pill or transcript bub
 
 ### Discover projects on the context's machine
 
-Plugins can list registered projects and suggest directories using the same search as **Add Project**, even before a project is selected. Discovery is read-only and stays on the initiating machine; remote failures do not substitute gateway projects. Older hosts may lack project discovery; update PI WEB when a plugin needs it.
+Plugins can list registered projects and suggest directories using the same search as **Add Project**, even before a project is selected. Discovery is read-only and stays on the initiating machine; remote failures do not substitute gateway projects. Where available, `projects.getWorktreeFolder(projectId)` returns the resolved parent path on that machine, with `configured: false` for the suggested fallback rather than a saved convention. Older hosts may lack the discovery or worktree-folder method.
 
 ### Attach text context to a message
 
@@ -133,9 +147,37 @@ Plugins can stage labeled, removable text chips in a ready, non-archived convers
 
 Chips clear when the server accepts the prompt, not when the agent finishes. Failed sends retain them for retry. Staging is browser-memory-only and clears on reload unless the plugin restores its own saved data. Older hosts may lack chip support; update PI WEB to use it.
 
+### Write, move, and delete workspace files
+
+`context.files.writeFile`, `moveFile`, and `deleteFile` take workspace-relative paths. The host refuses paths that escape the workspace, including through symlinked folders, and checks this before creating missing parent folders. These checks don't lock the workspace against concurrent changes.
+
+- **Write:** `writeFile(path, content)` replaces existing content by default and creates missing parent folders unless `createDirs: false`. With `{ overwrite: false }`, the filesystem refuses any existing entry. Writing to a symlink updates the existing file it points to inside the workspace; links to missing or outside targets are refused.
+- **Move:** `moveFile(fromPath, toPath)` renames a file or symlink entry. A symlink is moved, not its target. By default, the host refuses a destination that exists when checked, but it can't reserve the destination; an entry created concurrently can still be replaced. With `{ overwrite: true }`, an existing file or symlink is replaced; directories aren't. Moves across filesystems fail; there is no copy fallback. The result's `size` and `modifiedAt` describe the moved entry, which for a symlink is the link itself.
+- **Delete:** `deleteFile(path)` removes a file or symlink, never a symlink's target.
+
+### Delete workspace directories
+
+Browser plugins can remove an empty directory with `context.files.deleteDirectory(path)` without running a terminal command or installing a server plugin. Pass a workspace-relative path. To remove a non-empty directory and all its contents, explicitly pass `{ recursive: true }`. The operation deletes directly, not to trash; the plugin decides when to ask for confirmation.
+
+The host refuses the workspace root and paths that escape the workspace. Deleting a symlink removes the link, not its target, and recursive deletion does not follow symlinks in the tree. Use `deleteFile` for regular files. Directory deletion returns `{ path, existed }`, with a normalized path and `existed: false` if the entry was already missing.
+
+Check `files.capabilityVersion === 1` and `typeof files.deleteDirectory === "function"` before offering the action. For a remote workspace, both the gateway and the selected machine must support directory deletion; an older remote rejects the request. Handle that error without falling back to another deletion method.
+
+### Move or rename workspace directories
+
+Call `context.files.moveDirectory(fromPath, toPath)` with two workspace-relative paths. The source must be a directory, not a file or symlink, and the destination parent must already exist. The host renames the directory in one operation, preserving its contents, including empty subdirectories and symlinks. The result is `{ fromPath, toPath }` with normalized workspace-relative paths.
+
+**An existing empty destination directory may be replaced**, depending on the host filesystem. Before renaming, the host checks that the paths stay inside the workspace, refuses moves of or to the workspace root, and rejects a file or symlink at the destination. These checks do not protect against concurrent changes to the paths. Moves into a descendant or across filesystems fail; there is no copy-and-delete fallback.
+
+Check `files.capabilityVersion === 1` and `typeof files.moveDirectory === "function"` before offering the action. An older gateway or remote machine can still reject the request. If a remote request times out, refresh the workspace listing before retrying: the remote machine may still complete the move.
+
 ### Opening workspace files from chat
 
-Chat Markdown links to relative files (including `./file`) or absolute paths inside the session workspace open in the bundled Files panel. The link retains a download URL for modifier/new-tab clicks and when no panel accepts it. File access still uses server-side workspace containment checks.
+Chat links such as `[Report](./reports/report.pdf)` open in the bundled Files panel, where you can preview supported formats or download the file. Relative paths resolve from the session’s workspace root; absolute paths must be inside that workspace.
+
+Bare file URLs also become links in chat prose: `file://./reports/report.pdf` is relative to the workspace root, and `file:///absolute/path/to/report.pdf` works for absolute paths inside the workspace. Paths in code and bare paths without `file://` stay as text. Use percent encoding for spaces (`%20`) and reserved filename characters such as `#` (`%23`) and `?` (`%3F`).
+
+Links retain a download URL for modifier/new-tab clicks and when no panel accepts them. PI WEB never sends a `file://` link to the browser’s local filesystem. The server still checks that the file is inside the workspace.
 
 Other workspace panels can handle these links too, letting a plugin open a file in its own viewer.
 
@@ -149,7 +191,21 @@ Plugin navigation can open a complete destination or patch the current URL, sele
 
 **Session IDs.** Browser URLs, plugin navigation, and PI WEB session APIs use exact, case-sensitive IDs. Pass the full `session.id` returned by the session catalog or creation response. Abbreviated IDs produce a missing-session destination instead of matching or expanding a prefix; update old shortened links and integrations to use full IDs. Short IDs shown in labels are display-only.
 
+For navigation within a panel, read `context.navigation?.query` and use `context.navigation?.patch?.({ page: "details", item: id })` to update several keys in one history entry. A `null` value removes a key. This works in the selected or default application panel even without a workspace. Changing query state in a default standalone panel puts its ID in the URL in the same history entry. When a workspace is selected, the URL must match that workspace to read or write its panel state. Unlike this panel-local API, the `query` field of `context.navigate()` still requires a project and workspace.
+
 Older hosts ignore the options argument and still treat the destination as a complete replacement; upgrade PI WEB before relying on patch behavior or history replacement. Hosts without destination-query support also ignore `query`; upgrade before relying on exact item selection.
+
+### Composer model controls
+
+Browser API v5 plugins can add a compact control beside the model and reasoning controls with `activate().contributions.composerModelControls`. Each contribution has an `id` and `create(context)`. Return a fresh, detached `HTMLElement` synchronously, or `undefined` if the control does not apply. For asynchronous eligibility checks, return an element you can update or hide when the check finishes; returning `undefined` does not schedule another check for the same target. Native buttons and selects can use `ui-button` and `ui-select` in the composer toolbar. Keep the control short enough to use in a narrow pane. Older v5 hosts may ignore this contribution.
+
+The context captures the machine, project, workspace, session, and active model’s `provider` and `id`. When available, `context.backend` is the same [paired backend](#read-only-catalogs-and-scoped-backends-v5) used by other plugin surfaces, bound to the plugin and the session’s machine. Use `forScope` to target the appropriate workspace; passing session IDs does not replace backend validation. Use `context.signal` to cancel requests, close subscriptions, and release resources when the composer unmounts, the target changes, or the plugin is unloaded. The host keeps the same element mounted during draft and status updates for the same target. The plugin owns the setting, including which models and accounts support it, what it costs, how it is saved, and how it affects requests. PI WEB does not maintain a provider capability list, and contributing a control does not grant access to model requests.
+
+### Workspace creation action
+
+An action contribution can set `placement: "workspace-create"`. The first enabled action with that placement also appears as **+** in the visible Workspaces heading for the selected project. Use it to open a creation flow, not to run an operation immediately. The action remains in the action palette on hosts that do not support the placement.
+
+After a successful mutation, `context.refreshProjectWorkspaces?.()` re-lists the project captured by the action on its machine without changing the selected workspace or conversation. Check for the optional method on older hosts.
 
 ### Message actions
 
@@ -221,6 +277,8 @@ The last matching automatic renderer in plugin discovery order is the default. B
 **Raw** shows source; **Copy** copies source even while a rendered view is visible. Files puts the view buttons beside **Download** and remembers your Raw/rendered preference; rendered Markdown also permits manual renderers in its code blocks. Chat choices are temporary and clear on reload.
 
 Incomplete, truncated, or oversized input is not rendered. Files also limits the size of inline previews. Failed previews fall back to source. Renderers must treat text as untrusted, sanitize output, and avoid executing source. For implementation, see the [Files consumer](https://github.com/jmfederico/pi-web/blob/main/pi-web-plugins/files/pi-web-plugin.ts) and [Mermaid contribution](https://github.com/jmfederico/pi-web/tree/main/pi-web-plugins/mermaid).
+
+Switching views keeps the block's current height until the replacement settles, so a short loading state does not move the transcript. From the preview element, dispatch bubbling, composed `content-layout-pending` while its settled size is not yet in the document, then `content-layout-settled` once that size is committed. Send pending before the next animation frame after the preview mounts; otherwise the host releases the hold on that frame. Leaving the view or calling `fail` also releases it on the next frame, without waiting for settlement. An aborted render that stays selected and has already reported pending keeps the hold until it settles, fails, or the reader leaves. `ContentRendererContributionV5.render` states the same contract.
 
 ### Shared Markdown and syntax extensions
 
@@ -487,6 +545,12 @@ The matching v5 server entry must be enabled and healthy enough to serve request
 
 Outside a supporting PI WEB host, discovery throws rather than falling back to HTTP. Plugin authors decide whether to offer CLI behavior, handle that error, or expose the tool only in PI WEB. Extensions are trusted in-process code; the helper is not a new permission boundary. Update PI WEB and manually restart its session daemon before using the helper in existing deployments.
 
+### Deferring idle session eviction
+
+With [idle runtime eviction](https://pi-web.dev/config#idle-session-runtime-eviction) enabled, a Pi extension can keep its session hosted while it has unfinished background work. Subscribe to `pi-web:session-before-idle-eviction` on `pi.events`. Server plugins already connected to that session's event bus can use the same event.
+
+The event carries `{ idleMs: number, veto: () => void }`. Call `veto()` synchronously if the session needs to stay hosted. The daemon does not await listeners; make the decision from state you already have, before any `await`. A veto skips only the current attempt. The daemon checks again on its next sweep without resetting idle time. Use `session_shutdown` for cleanup; this event is not sent for manual closes, archives, or daemon shutdown.
+
 ### Storage and background work
 
 Server plugins receive a persistent `dataDirectory`, separate from installed package code. The directory is shared across that plugin's projects on the machine. Plugins own that directory's data format, migrations, and cleanup. Use [private session state](#private-session-state) instead for values that should follow a conversation.
@@ -513,9 +577,13 @@ pi-web workspaces notify --project ID --plugin git
 
 ## Install and manage
 
-Use **Settings → Pi packages** to install, update, or remove a package. Enter its npm, git/URL, or local package source. Use **Settings → PI WEB plugins** to enable or disable its web integration and see whether it is active or needs a restart.
+Open **Settings → Packages** and choose the machine to manage. Install, update, or remove Pi packages there. Installed packages and the optional packages shipped with PI WEB share one list, which you can search or filter by status. To install another package, choose **+ Install** and enter an npm package name, Git URL, or local path.
 
-Relays, Workflows, Session naming, and MCP manager ship with PI WEB and are automatically provisioned once per agent profile. At session-daemon startup, configured copies follow the running PI WEB installation while preserving resource filters. Once provisioning is recorded, removing a package through **Settings → Pi packages**, `pi remove`, or manual removal from Pi's package settings keeps it absent across daemon restarts. Reinstall explicitly from **Available packages** if you change your mind; reinstalling does not reset the provisioning record.
+The **PI WEB** switch on a package turns its web plugin on or off. A package with several plugins shows a count instead; select it to change each one. Switches show saved settings, not whether a plugin is running. Failures and required restarts replace the package status. Select a row to see its source, runtime status, and other details. Bundled plugins and plugins without a matching package appear under **Other PI WEB plugins**.
+
+Choose **Check for updates** to ask Pi to look for updates without installing anything. This action appears when the selected machine has user-scope packages, and Settings shows confirmed updates for those packages only. Pi may skip sources it can’t check; no confirmed updates does not mean every package is current. To update a user-scope package manually, select its row and choose **Update**. Update project-scope packages from the project folder using Pi’s package manager.
+
+Relays, Workflows, Session naming, MCP manager, and Private input ship with PI WEB and are automatically provisioned once per agent profile. At session-daemon startup, configured copies follow the running PI WEB installation while preserving resource filters. Once provisioning is recorded, removing a package through **Settings → Packages**, `pi remove`, or manual removal from Pi's package settings keeps it absent across daemon restarts. Reinstall explicitly from **Settings → Packages** if you change your mind; reinstalling does not reset the provisioning record.
 
 ### One-time package provisioning
 
@@ -533,8 +601,8 @@ After a record exists, PI WEB never automatically recreates an absent package fo
 
 | Change | What to do next |
 | --- | --- |
-| Install or edit a browser-only plugin or declarative theme-only package | Reload the browser page |
-| Install, update, configure, enable, or disable a server-backed plugin | Restart the target session daemon, then reload the browser |
+| Install a browser-only plugin or theme-only package, or rebuild assets that PI WEB can identify as browser-only | Reload the browser page. For a server-backed plugin with `browserRoot: "."`, only its declared browser module is recognized as browser-only. |
+| Install a server-backed plugin, or change its backend, settings, or enablement | Restart the target session daemon to apply the server change, then reload the browser |
 | Change ordinary Pi resources such as extensions, skills, or prompts | Run `/reload` in each idle session |
 | Change an extension that registers model providers | Follow the separate [provider restart guidance](https://pi-web.dev/config#pi-extension-provider-baseline) |
 
@@ -544,7 +612,7 @@ After a record exists, PI WEB never automatically recreates an absent package fo
 systemctl --user restart pi-web-sessiond
 ```
 
-A browser reload, web/API restart, or Pi's `/reload` does not activate server-plugin changes. Until the daemon restarts, Settings can show different desired and active states. By default, a paired browser entry is withheld when it no longer matches the active server entry, rather than running incompatible code. The supported development launcher has an explicit [local-development exception](#local-development).
+A browser reload, web/API restart, or Pi's `/reload` does not activate server-plugin changes. Until the daemon restarts, Settings can show different desired and active states. If a distributed package's backend changed, PI WEB serves its last matching UI when it is still cached; otherwise it withholds the UI until the restart. [Local directory installs](#local-development) can use newly built UI with the running backend.
 
 Most plugins are enabled by default. Packages can opt out, and Settings can override the default. Plugin settings live in the normal [PI WEB configuration](https://pi-web.dev/config), not inside the package's installed files. Enablement stays global; server plugins supporting project settings, including Git, can use `plugins.<id>.settings` overrides in the registered project's `.pi-web/config.json`. See [Project plugin settings](https://pi-web.dev/config#project-plugin-settings) for override and restart rules.
 
@@ -558,15 +626,11 @@ Generic plugin settings are visible through the authenticated configuration API;
 
 ### Local development
 
-The supported `npm run dev:web` launcher defaults `PI_WEB_DEV_PLUGIN_PAIRING` to `1` in its child processes. This relaxes browser/server plugin pairing so refreshed plugin UI can use the still-running old backend after a rebuild. It does not reload server plugins or apply backend changes, and requires no plugin changes. Production and other startup paths remain strict by default. The flag accepts `1`/`true` and `0`/`false` (case-insensitive); invalid values fail web/API startup.
+Rebuild and reload the tab to try browser changes. Use a dedicated `browserRoot` for browser output, including chunks and stylesheets, and keep backend code outside it. With a package-wide browser root (`.`), PI WEB can recognize the declared browser module as browser-only, but treats other package files as potential backend inputs.
 
-To exercise strict pairing during development:
+For packages installed from a local directory, including linked checkouts and local-path Pi packages, a browser reload picks up the new UI even if the backend build on disk changed. The previous backend keeps running. If the UI needs a new request or response format, it may fail until you restart the target session daemon. **Settings → Packages** shows when a backend update needs a restart. Restart from outside the daemon’s hosted sessions: this interrupts active sessions and terminals.
 
-```sh
-PI_WEB_DEV_PLUGIN_PAIRING=0 npm run dev:web
-```
-
-Package/settings mismatches remain visible through the existing restart-required diagnostics in **Settings → PI WEB plugins**, even when the refreshed UI is allowed to load. Development pairing does not prove that changed request/response formats are compatible; mismatches can cause runtime errors. If the new UI needs backend changes, restart the target session daemon, then reload the browser. **Restarting the backend interrupts active sessions and terminals**; finish important work first and restart from outside its hosted sessions. A browser refresh or web/API autoreload leaves the old backend running.
+The `npm run dev:web` launcher also allows mixed builds for distributed packages by default. Set `PI_WEB_DEV_PLUGIN_PAIRING=0` when launching it to test the normal distributed-package behavior. This does not disable automatic pairing for local directories.
 
 An agent can develop a package anywhere and symlink it into the local plugin directory:
 
@@ -591,20 +655,29 @@ Keep gateways and targets compatible. During this plugin API transition, upgrade
 - **Files** supplies file browsing, uploads, and the common previewer chooser. Its image, SVG, PDF, HTML, and Markdown views are ordinary previewer contributions; text-renderer contributions use the same file-preview pipeline. Disabling its panel does not remove other plugins' file helpers.
 - **Audio** adds an automatic Files preview for common audio extensions. Its paired backend streams workspace audio and supports single byte ranges for seeking; decoding depends on the browser's codecs. Download remains available when playback fails. This plugin exercises both file-preview contributions and generic backend resources; other previewers can use ordinary file downloads instead. Server-backed plugin changes require a session-daemon restart.
 - **Git** discovers Git workspaces and provides status/diff, including [automatic discovery of new worktrees](#automatic-git-worktree-discovery) on supported Git builds. Disabling it leaves the project-folder workspace available unless another provider takes over.
-- **Mermaid** uses the default manual mode: choose **Render** to preview `mermaid` fences and `.mmd`/`.mermaid` text files. Its bundled engine runs locally in an opaque-origin sandbox with network access blocked; no diagram service receives your source. Interactive links and external resources are intentionally unavailable. Disable Mermaid in plugin Settings to keep plain code rendering. Only a browser reload is needed after changing this browser-only plugin.
+- **Mermaid** uses the default manual mode: choose **Render** to preview `mermaid` fences and `.mmd`/`.mermaid` text files. Its bundled engine runs locally in an opaque-origin sandbox with network access blocked; no diagram service receives your source. One shared engine renders diagrams one at a time and is unloaded after a minute without use; rendered diagrams are shown as static images. Interactive links and external resources are intentionally unavailable. Disable Mermaid in plugin Settings to keep plain code rendering. Only a browser reload is needed after changing this browser-only plugin.
 - **Code highlighting** colours completed chat code fences in common languages automatically, including JavaScript/TypeScript, Python, shell, HTML/CSS, JSON, Go, Rust, SQL, and diff. Choose **Raw** to view plain source or **Preview** to restore colours; Copy always copies the source. Unsupported, unlabelled, incomplete, and oversized blocks stay plain. Highlighting runs locally without executing code. Disable Code highlighting in plugin Settings to keep plain code rendering; reload the browser after changing this browser-only plugin.
 - **Info** displays machine and PI WEB status without requiring a workspace, adds workspace details when selected, and provides copyable diagnostics.
 - **Updates** shows update/restart guidance when relevant and offers a manual update check. Run uses the selected machine's maintenance terminal in `$PI_WEB_DATA_DIR/maintenance` (default `~/.pi-web/maintenance`), whether or not a workspace is selected. Restart buttons use the core machine-lifecycle capability and launch directly, without another dialog; the panel shows their machine, services, and interruption warnings. While preparing the command and opening its terminal, restart buttons on that machine are disabled. Pending feedback ends at terminal acceptance, without tracking the restart itself. Update commands retain the update CLI's confirmation. Execution requires an available Terminal provider on that machine; guidance and Copy remain available without one. See [restarting from PI WEB](config.md#restarting-from-pi-web).
 - **Workspace Tasks** turns project commands into runnable buttons.
+- **Single-session Relay (beta)** keeps all Relay legs in one conversation while giving each leg a fresh context. See [installation and worktree dispatch](#single-session-relay-beta).
 - **Scheduled agent tasks (beta)** is an optional, disabled-by-default package for agent-managed schedules and a read-only **Scheduled tasks** dashboard. See [installation, timezone settings, and execution behavior](scheduled-tasks.md).
-- **Private input** is an optional, disabled-by-default package that lets an agent request a secret through an inline form and save it to a new file without including its value in the conversation. See [installation, use, recovery, and privacy boundaries](private-input.md).
+- **Private input** is enabled by default. It lets an agent request a secret through an inline form so you can save it to a new file without including its value in the conversation. See [settings, use, recovery, and privacy boundaries](private-input.md).
 - **Spanish / Español** and **Swedish / Svenska** are optional interface language packs, included but disabled by default. See [Language packs](#language-packs) to enable them.
+
+### Single-session Relay beta
+
+To try the beta, remove the older **Relays** package (it provides the same commands), then install **Single-session Relay (beta)** from **Settings → Packages**. Enable its web plugin to browse packet files in the read-only **Relays (beta)** workspace panel. Relays are listed by packet modification date, newest first. The **Relay** link on an active session opens its packet directly, even if the session has been renamed.
+
+Use `/relay` to draft a Relay for the current conversation, or `/relay-worktree <goal>` in a registered Git project to draft one for a new conversation. The worktree command shows the charter, target path, branch, and starting commit before it does anything beyond saving the draft. It proposes `<main-checkout>-worktrees/<name>` and `relay/<name>` from the current checkout’s `HEAD`.
+
+Only **Approve and start** creates the worktree, moves the packet, and starts the Relay. The original conversation stays put, and all later legs stay in the new conversation. The packet move requires both checkouts to be on the same filesystem. If dispatch fails, check the reported packet path and destination for partial results before trying again.
 
 ### Language packs
 
-Enable `language-spanish` or `language-swedish` in **Settings → PI WEB plugins** on the gateway machine, then reload the browser. These are browser-only plugins; no session-daemon restart is needed.
+Enable `language-spanish` or `language-swedish` in **Settings → Packages** on the gateway machine, then reload the browser. These are browser-only plugins; no session-daemon restart is needed.
 
-In **Settings → General → Language and region**, select **Spanish** (`es`) or **Swedish** (`sv`) as the interface language and apply it to this browser. Language names follow the current interface language. You can enable both packs and switch between them. Browser or gateway language defaults can also select an enabled pack.
+In **Settings → Language and region**, select **Spanish** (`es`) or **Swedish** (`sv`) as the interface language and apply it to this browser. Language names follow the current interface language. You can enable both packs and switch between them. Browser or gateway language defaults can also select an enabled pack.
 
 The packs translate PI WEB's interface and bundled plugin labels, not conversations, model responses, file contents, or third-party plugins. Missing translations fall back to English. Regional formats, time zone, and clock preferences remain independent of interface language. Disabling a pack and reloading restores English fallback when that language is requested.
 
@@ -636,9 +709,12 @@ Open the **Tasks** tab to run a command in a workspace terminal. These command b
 
 ### Workflows
 
-Workflows is a shipped Pi package for PI WEB's opinionated prompts and shortcuts. **Create Worktree** opens a dialog for the base branch and purpose or description. The base defaults to the main workspace's current branch, or `HEAD` when detached; local and remote branches are suggested. Submitting starts a fresh conversation in the selected project's main workspace and submits `/worktree` with the details. The action is a shortcut for the same prompt template used by the command, not a separate agent workflow. You can invoke it from another worktree or without a selected conversation; your current conversation and draft remain untouched.
+Select **+** next to **Workspaces** to open **New worktree** in **Create manually** mode. Both modes are also available in the action palette and share a **Starting point** field. It defaults to `HEAD` (the main workspace's current commit).
 
-The action requires the Workflows server plugin and API v5. It uses public project/workspace discovery and session capabilities, including on remote machines. If dispatch cannot be confirmed, inspect Sessions before trying again; the dialog does not resend automatically. The agent creates the worktree, so opening its conversation is not confirmation that creation has finished.
+- **Create manually:** Enter a worktree name. PI WEB suggests a new branch and shows the path under the project's default worktree folder. You can edit the branch or use **Change location** to browse folders or enter a full path on the project's machine. PI WEB creates the worktree and refreshes the list without starting an agent. Choose **Go to worktree** to open it or **Close** to stay where you are. The project must be registered at a Git checkout root. An existing branch name is rejected, not reused.
+- **Ask an agent:** Describe the task. The agent uses your description to name the worktree and its new branch. PI WEB sends `/worktree` in a new conversation in the main workspace. Choose **Go to conversation** to open it or **Close** to stay with your current conversation and draft. If you've set a worktree parent folder, the panel shows it and passes it to the agent. Otherwise the agent follows the project's conventions. If dispatch cannot be confirmed, check Sessions in the main workspace before trying again. A started conversation does not mean the worktree is ready.
+
+Manage the parent folder in **Project settings…** or in the machine's [Default worktree folder](config.md#default-worktree-folder) setting. Changing the location in **New worktree** does not change either setting. Both modes use the Workflows server plugin on the selected machine.
 
 You can also use `/worktree` directly in a conversation with the free-form hint **Purpose and/or base branch**:
 
@@ -649,7 +725,7 @@ You can also use `/worktree` directly in a conversation with the free-form hint 
 
 The prompt asks the agent to create a worktree named for your purpose, using the requested base or the current worktree's HEAD. If you give no purpose or description, the agent asks for one.
 
-Workflows follows the [one-time package provisioning](#one-time-package-provisioning) rules for the active agent profile. Its web plugin is enabled by default. After installing or updating its server-backed web plugin, restart the target session daemon when safe and reload the browser. Disable **Workflows** in **Settings → PI WEB plugins** and restart the target daemon when safe to hide the shortcut while keeping `/worktree`. To remove its prompts as well, remove the package in **Settings → Pi packages** and run `/reload` in each idle conversation. Removal is remembered across daemon restarts; reinstall from **Available packages** if you change your mind, then reload idle conversations and the browser.
+Workflows follows the [one-time package provisioning](#one-time-package-provisioning) rules for the active agent profile. Its web plugin is enabled by default. After installing or updating its server-backed web plugin, restart the target session daemon when safe and reload the browser. Disable **Workflows** in **Settings → Packages** and restart the target daemon when safe to hide the shortcut while keeping `/worktree`. To remove its prompts as well, remove the package in **Settings → Packages** and run `/reload` in each idle conversation. Removal is remembered across daemon restarts; reinstall from **Settings → Packages** if you change your mind, then reload idle conversations and the browser.
 
 ### Relays
 
@@ -657,7 +733,7 @@ The shipped Relay package adds `/relay` for the current checkout and `/relay-wor
 
 The read-only **Relays** tab lists saved packets under `.pi-web/relays/` and shows their goal, current baton, history, and any recorded decisions. It does not start or edit a relay. A session-list indicator opens the associated packet on that conversation's machine and workspace, including custom packet locations inside the workspace. Older sessions without public Relay metadata have no indicator.
 
-Relay follows the [one-time package provisioning](#one-time-package-provisioning) rules for the active agent profile. Once recorded, removal through **Settings → Pi packages**, `pi remove`, or manual package-settings edits persists across daemon restarts. Reinstall from **Available packages** if you change your mind. Disabling just the Relays plugin hides its tab and row indicators but leaves its agent resources available.
+Relay follows the [one-time package provisioning](#one-time-package-provisioning) rules for the active agent profile. Once recorded, removal through **Settings → Packages**, `pi remove`, or manual package-settings edits persists across daemon restarts. Reinstall from **Settings → Packages** if you change your mind. Disabling just the Relays plugin hides its tab and row indicators but leaves its agent resources available.
 
 ## Pi extension dialogs
 
@@ -909,7 +985,7 @@ Listeners run synchronously after a changed active stylesheet list has been adop
 
 ### File icon themes
 
-Files and Git display extension-specific shapes from one selected icon theme in a single muted tone. The active colour theme supplies the grey for both light and dark appearances. Git shows change status through filename colours and status labels in both list and tree views. Material icons are bundled locally by default, using the pinned npm package at build time rather than a tracked SVG collection. Choose an icon theme or generic file icons in **Settings → General → File icons**. This choice belongs to the current browser, not the gateway configuration.
+Files and Git display extension-specific shapes from one selected icon theme in a single muted tone. The active colour theme supplies the grey for both light and dark appearances. Git shows change status through filename colours and status labels in both list and tree views. Material icons are bundled locally by default, using the pinned npm package at build time rather than a tracked SVG collection. Choose an icon theme or generic file icons in **Settings → Appearance → File icons**. This choice belongs to the current browser, not the gateway configuration.
 
 Browser API v5 plugins can contribute complete sets through `fileIconThemes`:
 
@@ -938,7 +1014,7 @@ Like colour themes, icon themes are app-wide and only gateway contributions are 
 
 Themes extend the built-in base theme: they can supply layout and control rules as well as palette properties. The base provides the default shell, responsive layout, shared controls, and transcript presentation in the `pi-web-base` cascade layer. Normal unlayered theme rules override those defaults. A supported contract covers conversation, choice, project/workspace/session navigation-row, composer-control, and popup/menu hooks; specialised local component/plugin styles outside that boundary are still being migrated. See [theme architecture](theme-architecture.md) for composition, examples, and current limits.
 
-Declare new themes as static package metadata. A theme-only package ships CSS and assets without browser JavaScript or a server module. The gateway reads themes without evaluating package code and includes its default-theme details and CSS in the initial page. Details include the associated light/dark pair; both variants' CSS are included for Auto. The app can show that palette while a different browser preference loads through an ordinary request. General settings fetch the full inventory once per dialog, with explicit retry on failure and HTTP caching across requests. Built-in palettes use the same declarative mechanism and retain their `themes:*` IDs.
+Declare new themes as static package metadata. A theme-only package ships CSS and assets without browser JavaScript or a server module. The gateway reads themes without evaluating package code and includes its default-theme details and CSS in the initial page. Details include the associated light/dark pair; both variants' CSS are included for Auto. The app can show that palette while a different browser preference loads through an ordinary request. Appearance settings fetch the full inventory once per dialog, with explicit retry on failure and HTTP caching across requests. Built-in palettes use the same declarative mechanism and retain their `themes:*` IDs.
 
 For example, ship this `package.json` alongside `assets/dark.css` and `assets/light.css`:
 
@@ -975,7 +1051,7 @@ For example, ship this `package.json` alongside `assets/dark.css` and `assets/li
 
 Theme and pair declarations require `id` and `name`, and accept optional `description` and finite numeric `order`. Themes also require `colorScheme` (`light` or `dark`) and a nonempty `stylesheets` list. Each stylesheet requires a local `id` and a `path` relative to `browserRoot`, with optional finite numeric `order`. Local IDs begin with a lowercase letter and contain only lowercase letters, digits, dots, or hyphens. Theme and pair IDs must be distinct within an entry; stylesheet IDs must be distinct within each theme. Pair members must reference local themes with matching light/dark schemes.
 
-Keep paths inside the browser-public root, without leading slashes, backslashes, empty segments, `.` or `..` segments. Everything in `browserRoot` is public; ship only intended assets. The gateway supplies qualified theme IDs such as `ocean-themes:ocean-dark` and default/enforced policy. Initial delivery contains only the default selection, or Classic while a legacy runtime default awaits browser activation. `GET api/theme?themeId=…&auto=…` supplies another selection on demand, and General settings use `GET api/themes` for the complete enabled picker inventory. Metadata responses support private HTTP caching with ETag revalidation. It supplies revision-path stylesheet URLs so relative CSS fonts and images use the same immutable asset revision. Keep those assets under the same root, and bundle CSS imports before shipping. Theme-only changes need a browser reload, not a session-daemon restart.
+Keep paths inside the browser-public root, without leading slashes, backslashes, empty segments, `.` or `..` segments. Everything in `browserRoot` is public; ship only intended assets. The gateway supplies qualified theme IDs such as `ocean-themes:ocean-dark` and default/enforced policy. Initial delivery contains only the default selection, or Classic while a legacy runtime default awaits browser activation. `GET api/theme?themeId=…&auto=…` supplies another selection on demand, and Appearance settings use `GET api/themes` for the complete enabled picker inventory. Metadata responses support private HTTP caching with ETag revalidation. It supplies revision-path stylesheet URLs so relative CSS fonts and images use the same immutable asset revision. Keep those assets under the same root, and bundle CSS imports before shipping. Theme-only changes need a browser reload, not a session-daemon restart.
 
 #### Loading-screen colours
 
@@ -1160,7 +1236,7 @@ Upgrade/restart the web/API process **before** starting the updated session daem
 
 **Install only trusted plugins.** Browser entries run in your page. Server entries run inside the session daemon with its filesystem, environment, and process permissions. They are not sandboxed; blocking or faulty server code can affect every session on that daemon. Timeouts help with cooperative work but cannot stop blocking code.
 
-If a plugin is missing or fails, first check **Settings → PI WEB plugins** on the affected machine. Confirm it is installed, enabled, compatible, and active. Check the browser console for browser failures and `pi-web logs` on the target for server failures. A restart-required or stale state usually needs a session-daemon restart followed by a browser reload.
+If a plugin is missing or fails, first check **Settings → Packages** on the affected machine. Confirm it is installed, enabled, compatible, and active. Check the browser console for browser failures and `pi-web logs` on the target for server failures. A restart-required or stale state usually needs a session-daemon restart followed by a browser reload.
 
 When the UI cannot recover, run these commands on the affected machine:
 

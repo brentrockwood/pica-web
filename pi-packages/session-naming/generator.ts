@@ -9,6 +9,8 @@ export async function generateShortSessionName(
   firstMessage: string,
   config: ResolvedSessionNamingConfig,
   signal: AbortSignal,
+  /** Pi session id for providers that route per conversation, such as OpenCode Go's `x-opencode-session`. */
+  sessionId?: string,
 ): Promise<string | undefined> {
   const controller = new AbortController();
   const cancel = () => { controller.abort(signal.reason); };
@@ -39,6 +41,12 @@ export async function generateShortSessionName(
       }, {
         maxTokens: config.maxTokens,
         ...(config.thinkingLevel === "off" ? {} : { reasoning: config.thinkingLevel }),
+        ...(sessionId === undefined ? {} : { sessionId }),
+        // A one-shot side request must not touch the conversation's session-keyed provider
+        // state: prompt-cache affinity, Anthropic message threads, or Codex WebSocket reuse.
+        // The session id then only feeds routing headers such as OpenCode's.
+        cacheRetention: "none",
+        disableContinuation: true,
         signal: controller.signal,
       });
       let streamedText = "";
@@ -72,7 +80,7 @@ export function cleanSessionName(value: string): string | undefined {
     .replace(/^\s*(title|session title)\s*:\s*/i, "")
     .replace(/^\s*["'`]+|["'`.]+\s*$/g, "")
     // Provider output and fallback names must remain safe session metadata.
-    // eslint-disable-next-line no-control-regex -- remove unsafe metadata characters.
+    // oxlint-disable-next-line no-control-regex -- remove unsafe metadata characters.
     .replace(/[\u0000-\u001f\u007f]/gu, " ")
     .replace(/\s+/g, " ").trim().slice(0, 60).trim();
   return title === "" ? undefined : title;

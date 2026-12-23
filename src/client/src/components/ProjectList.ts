@@ -40,6 +40,7 @@ export class ProjectList extends LitElement implements KeyboardNavigableSection 
   @property({ type: Boolean, reflect: true }) collapsible = false;
   @property({ type: Boolean, reflect: true }) collapsed = false;
   @property({ attribute: false }) onSelect?: (project: Project) => void;
+  @property({ attribute: false }) onProjectSettings?: (project: Project) => void;
   @property({ attribute: false }) onClose?: (project: Project) => void;
   @property({ attribute: false }) onMove?: (project: Project, direction: -1 | 1) => void;
   /** The parent persists a drop relative to a visible neighbor. */
@@ -152,6 +153,7 @@ export class ProjectList extends LitElement implements KeyboardNavigableSection 
                             <button class="ui-button ui-menu-item" data-move ?disabled=${this.projects.indexOf(project) === 0} @click=${() => { this.onMove?.(project, -1); }}>${messages.t("moveUp")}</button>
                             <button class="ui-button ui-menu-item" data-move ?disabled=${this.projects.indexOf(project) === this.projects.length - 1} @click=${() => { this.onMove?.(project, 1); }}>${messages.t("moveDown")}</button>
                           `}
+                          ${this.onProjectSettings === undefined ? null : html`<button class="ui-button ui-menu-item" data-project-settings @click=${(event: MouseEvent) => { this.openProjectSettings(project, event); }}>${messages.t("projectSettingsAction")}</button>`}
                           <button class="ui-button ui-menu-item" title=${messages.t("closeProject")} @click=${() => { this.close(project); }}>${messages.t("closeProject")}</button>
                         </div>
                         ${this.renderRootTrust(project)}
@@ -159,7 +161,7 @@ export class ProjectList extends LitElement implements KeyboardNavigableSection 
                           <dl class="workspace-menu-details ui-menu-details">
                             <div class="workspace-detail-row ui-menu-detail">
                               <dt>${messages.t("path")}</dt>
-                              <dd title=${project.path}><bdi dir="ltr" id=${`project-menu-${encodeURIComponent(project.id)}-path`}>${project.path}</bdi>${this.detailCopy.render(this.trustScope(project, this.machineId), project.path, messages.t("copyPath"))}</dd>
+                              <dd title=${project.path}><bdi dir="ltr" id=${`project-menu-${encodeURIComponent(project.id)}-path`}>${project.path}</bdi>${this.detailCopy.render({ key: this.trustScope(project, this.machineId), text: () => project.path }, messages.t("copyPath"))}</dd>
                             </div>
                           </dl>
                           ${renderCopyIdAction("project", project.id, this.detailCopy)}
@@ -190,7 +192,7 @@ export class ProjectList extends LitElement implements KeyboardNavigableSection 
     if (!this.collapsible) return html`<span>${messages.t("projects")}</span>`;
     const selectedSummary = this.selected?.name ?? messages.t("noProject");
     const selectedTitle = this.selected?.path ?? selectedSummary;
-    return html`<button class="ui-button ui-toolbar-title section-toggle ui-nav-section-toggle" aria-expanded=${String(!this.collapsed)} @click=${() => { this.onToggleCollapsed?.(); }}><span class="section-title"><span class="section-name">${this.collapsed ? "▸" : "▾"} ${messages.t("projects")}</span>${this.collapsed ? html`<small class="section-selected" title=${selectedTitle}>${selectedSummary}</small>` : null}</span><small class="section-count" role=${this.selectionLoading ? "status" : nothing}>${this.selectionLoading ? messages.t("openingProject") : localization.number(this.projects.length)}</small></button>`;
+    return html`<button class="ui-button ui-toolbar-title section-toggle ui-nav-section-toggle" aria-expanded=${String(!this.collapsed)} @click=${() => { this.onToggleCollapsed?.(); }}><shortcut-hint action="app.navigation.focus-projects"></shortcut-hint><span class="section-title"><span class="section-name">${this.collapsed ? "▸" : "▾"} ${messages.t("projects")}</span>${this.collapsed ? html`<small class="section-selected" title=${selectedTitle}>${selectedSummary}</small>` : null}</span><small class="section-count" role=${this.selectionLoading ? "status" : nothing}>${this.selectionLoading ? messages.t("openingProject") : localization.number(this.projects.length)}</small></button>`;
   }
 
   private renderActivity(kind: ReturnType<typeof statusActivityKind>, unread: boolean, workKind: ReturnType<typeof statusWorkKind>) {
@@ -259,6 +261,15 @@ export class ProjectList extends LitElement implements KeyboardNavigableSection 
     } catch (error) {
       this.setRootTrustState(scope, { ...existing, error: error instanceof Error ? error.message : String(error) });
     }
+  }
+
+  private openProjectSettings(project: Project, event: MouseEvent) {
+    // Give the modal a stable return target before removing the menu that launched it.
+    if (event.currentTarget instanceof HTMLElement) {
+      event.currentTarget.closest("[data-project-id]")?.querySelector<HTMLElement>(".action-menu-toggle")?.focus({ preventScroll: true });
+    }
+    this.openMenuProjectId = undefined;
+    this.onProjectSettings?.(project);
   }
 
   private close(project: Project) {

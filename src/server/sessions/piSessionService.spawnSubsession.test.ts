@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PiSessionService, type PiAgentSession } from "./piSessionService.js";
 import type { SpawnTargetDecision } from "./spawnTargetResolver.js";
-import { CapturingSessionEventHub, emptyArchiveStore, fakeRuntime, fakeSessionManager, resolveSessionFileFromList, runtimeCreator, sessionGateway, sessionRecord, sessionRef, testModel, testModelRuntime, type RuntimeCreator } from "./piSessionService.testSupport.js";
+import { CapturingSessionEventHub, emptyArchiveStore, fakeRuntime, fakeSessionManager, resolveSessionFileFromList, runtimeCreator, sessionGateway, sessionRecord, sessionRef, TEST_MODEL_ID, TEST_MODEL_PROVIDER, testModel, testModelRuntime, type RuntimeCreator } from "./piSessionService.testSupport.js";
 
 const TEST_AGENT_DIR = "/tmp/pi-web-test-agent";
 
@@ -196,10 +196,11 @@ describe("PiSessionService", () => {
       });
 
       await service.start("/workspace");
-      const result = await service.spawnSubsession({ spawningCwd: "/workspace", parentSessionId: "parent-1", parentSessionFile: "/tmp/parent-1.jsonl", prompt: "do the slice", modelSpec: "anthropic/claude-sonnet-4-5-20250929" });
+      const modelSpec = `${TEST_MODEL_PROVIDER}/${TEST_MODEL_ID}`;
+      const result = await service.spawnSubsession({ spawningCwd: "/workspace", parentSessionId: "parent-1", parentSessionFile: "/tmp/parent-1.jsonl", prompt: "do the slice", modelSpec });
 
       expect(initialModels[1]).toBe(scoped);
-      expect(result).toEqual({ sessionId: "child-1", cwd: "/workspace", model: "anthropic/claude-sonnet-4-5-20250929" });
+      expect(result).toEqual({ sessionId: "child-1", cwd: "/workspace", model: modelSpec });
       await service.dispose();
     });
 
@@ -691,15 +692,19 @@ describe("PiSessionService", () => {
         await new Promise<void>((resolve) => setImmediate(resolve));
         expect(parent.calls.sendCustomMessage).toHaveLength(0);
 
-        await expect(service.checkSubsession("parent-1", "child-1", parentFile)).resolves.toMatchObject({
+        const [checked, read] = await Promise.all([
+          service.checkSubsession("parent-1", "child-1", parentFile),
+          service.readSubsession("parent-1", "child-1", { roles: ["assistant"] }, parentFile),
+        ]);
+        expect(checked).toMatchObject({
           sessionId: "child-1",
           cwd: "/workspace-feature",
           status: "idle",
           finalText: "original child result",
           messageCount: 1,
         });
-        const read = await service.readSubsession("parent-1", "child-1", { roles: ["assistant"] }, parentFile);
         expect(read.entries[0]?.parts[0]).toMatchObject({ kind: "text", text: "original child result" });
+        expect(originalChild.calls.bindExtensions).toHaveLength(1);
         expect(open).toHaveBeenCalledWith(originalChildFile);
         await service.dispose();
       } finally {

@@ -112,6 +112,12 @@ export interface FileTreeEntry {
     size?: number;
     modifiedAt?: string;
 }
+/**
+ * Entry detail requested from a workspace directory listing. `full` includes
+ * each entry's size and modification time; `none` skips the per-entry stat
+ * call, which is the dominant cost of listing a large directory.
+ */
+export type WorkspaceTreeMetadataMode = "full" | "none";
 export interface FileTreeResponse {
     path: string;
     entries: FileTreeEntry[];
@@ -144,6 +150,14 @@ export interface WriteWorkspaceFileResponse {
 export interface DeleteWorkspaceFileResponse {
     path: string;
     existed: boolean;
+}
+export interface DeleteWorkspaceDirectoryOptions {
+    /** Remove the directory and its contents. Defaults to false (empty directories only). */
+    recursive?: boolean;
+}
+export interface MoveWorkspaceDirectoryResponse {
+    fromPath: string;
+    toPath: string;
 }
 export interface MoveWorkspaceFileOptions {
     createDirs?: boolean;
@@ -186,12 +200,18 @@ export interface TerminalCommandRunHandle<Run extends AnyTerminalCommandRun = Te
     run: Run;
     completed: Promise<Run>;
 }
+export interface WorkspaceTerminalCommandRunHandle extends TerminalCommandRunHandle {
+    /** Wait for completion, then remove this run and close its terminal if still associated.
+     * Older Terminal peers may omit this method. */
+    dismiss?(): Promise<void>;
+}
 export type PiWebServiceComponent = "web" | "sessiond";
 export type PiWebStatusSeverity = "info" | "warning" | "error";
-export type PiWebInstallationKind = "pi-package" | "npm-global" | "local" | "docker" | "unknown";
+export type PiWebInstallationKind = "pi-package" | "npm-global" | "locked" | "local" | "docker" | "unknown";
 export type PiWebDockerMode = "runtime" | "dev";
 export interface PiWebInstallationInfo {
     kind: PiWebInstallationKind;
+    /** Installation location. For locked installs this is the root containing `current` and `releases`. */
     path?: string;
     source?: string;
     scope?: "user" | "project";
@@ -229,6 +249,10 @@ export interface PiWebStatusMessage {
     severity: PiWebStatusSeverity;
     title: string;
     body: string;
+    /**
+     * @deprecated Never set. Status notices do not carry commands; use
+     * {@link PiWebStatusResponse.commands} for maintenance actions.
+     */
     command?: string;
 }
 export interface PiWebVersionResponse {
@@ -247,6 +271,12 @@ export interface PiWebStatusResponse extends PiWebVersionResponse {
         restartWeb?: string;
         restartSessiond?: string;
         status?: string;
+        /**
+         * Pi's self-update command. Present only while the loaded Pi is older than
+         * this PI WEB release supports and the installation uses the user's own Pi.
+         * Updating Pi does not restart PI WEB; restart it afterwards.
+         */
+        updatePi?: string;
     };
     messages: PiWebStatusMessage[];
 }

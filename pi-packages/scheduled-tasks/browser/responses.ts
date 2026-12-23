@@ -28,7 +28,7 @@ export interface ExecutionView {
   thinkingLevel?: string;
 }
 export interface TaskOverview extends TaskView { latestExecution: ExecutionView | null }
-export interface HistoryPage { executions: ExecutionView[]; nextOffset: number | null }
+export interface HistoryPage { executions: ExecutionView[]; nextOffset: number | null; snapshot?: number }
 
 export function readTaskPrompt(value: unknown): string { return string(record(value)["prompt"]); }
 export function readExecutionPrompt(value: unknown): string { return readTaskPrompt(record(value)["task"]); }
@@ -44,7 +44,9 @@ export function readHistory(value: unknown): HistoryPage {
   const rows = data["executions"];
   const offset = data["nextOffset"];
   if (!Array.isArray(rows) || !(offset === null || (typeof offset === "number" && Number.isSafeInteger(offset) && offset >= 0))) throw new Error("Invalid history");
-  return { executions: rows.map(readExecution), nextOffset: offset };
+  const snapshot = data["snapshot"];
+  if (snapshot !== undefined && !(typeof snapshot === "number" && Number.isSafeInteger(snapshot) && snapshot >= 0)) throw new Error("Invalid history snapshot");
+  return { executions: rows.map(readExecution), nextOffset: offset, ...(snapshot === undefined ? {} : { snapshot }) };
 }
 function readTask(value: unknown): TaskView {
   const row = record(value);
@@ -88,7 +90,7 @@ function readNotices(value: unknown): string[] {
 function nullable<T>(value: unknown, parse: (input: unknown) => T): T | null { return value === null ? null : parse(value); }
 function record(value: unknown): Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error("Invalid object");
-  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- Narrowed JSON object.
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- Narrowed JSON object.
   return value as Record<string, unknown>;
 }
 function string(value: unknown): string { if (typeof value !== "string") throw new Error("Invalid string"); return value; }

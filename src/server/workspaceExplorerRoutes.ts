@@ -2,7 +2,8 @@ import type { FastifyInstance } from "fastify";
 import type { WriteWorkspaceFileOptions } from "../shared/apiTypes.js";
 import type { PiWebConfigService } from "./configRoutes.js";
 import type { ProjectService } from "./projects/projectService.js";
-import { deleteWorkspaceFile, moveWorkspaceFile, readWorkspaceFile, writeWorkspaceFile } from "./workspaces/fileContentService.js";
+import { moveWorkspaceDirectory } from "./workspaces/directoryMoveService.js";
+import { deleteWorkspaceDirectory, deleteWorkspaceFile, moveWorkspaceFile, readWorkspaceFile, writeWorkspaceFile } from "./workspaces/fileContentService.js";
 import { isAbsoluteishFileSuggestionQuery, listFileSuggestions, listPathSuggestions } from "./workspaces/fileSuggestions.js";
 import { listWorkspaceTree } from "./workspaces/fileTreeService.js";
 import { readWorkspaceFilePreview } from "./workspaces/filePreviewService.js";
@@ -20,10 +21,14 @@ export interface WorkspaceExplorerRouteOptions {
 export function registerWorkspaceExplorerRoutes(app: FastifyInstance, projects: ProjectService, workspaces: WorkspaceCatalog, prefix = "/api", options: WorkspaceExplorerRouteOptions = {}): void {
   registerWorkspaceFileContentParsers(app);
 
-  app.get<{ Params: { projectId: string; workspaceId: string }; Querystring: { path?: string } }>(`${prefix}/projects/:projectId/workspaces/:workspaceId/tree`, async (request, reply) => {
+  app.get<{ Params: { projectId: string; workspaceId: string }; Querystring: { path?: string; metadata?: string } }>(`${prefix}/projects/:projectId/workspaces/:workspaceId/tree`, async (request, reply) => {
     try {
       const context = await resolveWorkspaceContext(projects, workspaces, request.params.projectId, request.params.workspaceId);
-      return await listWorkspaceTree(context.root, request.query.path, await pathAccessForWorkspaceContext(context, options.config));
+      // `metadata=none` skips the per-entry size and modification time, which
+      // costs one `lstat` per entry. Explorers that only render names and
+      // types ask for the cheaper listing.
+      const metadata = request.query.metadata !== "none";
+      return await listWorkspaceTree(context.root, request.query.path, await pathAccessForWorkspaceContext(context, options.config), { metadata });
     } catch (error) {
       return sendWorkspaceRequestError(reply, error, 400);
     }
@@ -60,6 +65,17 @@ export function registerWorkspaceExplorerRoutes(app: FastifyInstance, projects: 
     }
   });
 
+  app.delete<{ Params: { projectId: string; workspaceId: string }; Querystring: { path?: string; recursive?: string } }>(`${prefix}/projects/:projectId/workspaces/:workspaceId/directory`, async (request, reply) => {
+    try {
+      const context = await resolveWorkspaceContext(projects, workspaces, request.params.projectId, request.params.workspaceId);
+      const { path, recursive } = request.query;
+      if (recursive !== undefined && recursive !== "true" && recursive !== "false") throw new Error("recursive must be true or false");
+      return await deleteWorkspaceDirectory(context.root, path, { recursive: recursive === "true" });
+    } catch (error) {
+      return sendWorkspaceRequestError(reply, error, 400);
+    }
+  });
+
   app.post<{ Params: { projectId: string; workspaceId: string }; Querystring: { fromPath?: string; toPath?: string; createDirs?: string; overwrite?: string } }>(`${prefix}/projects/:projectId/workspaces/:workspaceId/file/move`, async (request, reply) => {
     try {
       const context = await resolveWorkspaceContext(projects, workspaces, request.params.projectId, request.params.workspaceId);
@@ -67,6 +83,15 @@ export function registerWorkspaceExplorerRoutes(app: FastifyInstance, projects: 
         createDirs: request.query.createDirs !== "false",
         overwrite: request.query.overwrite === "true",
       });
+    } catch (error) {
+      return sendWorkspaceRequestError(reply, error, 400);
+    }
+  });
+
+  app.post<{ Params: { projectId: string; workspaceId: string }; Querystring: { fromPath?: string; toPath?: string } }>(`${prefix}/projects/:projectId/workspaces/:workspaceId/directory/move`, async (request, reply) => {
+    try {
+      const context = await resolveWorkspaceContext(projects, workspaces, request.params.projectId, request.params.workspaceId);
+      return await moveWorkspaceDirectory(context.root, request.query.fromPath, request.query.toPath);
     } catch (error) {
       return sendWorkspaceRequestError(reply, error, 400);
     }

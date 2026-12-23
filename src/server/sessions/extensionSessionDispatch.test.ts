@@ -41,7 +41,7 @@ async function registerDispatch(deps: Partial<Parameters<typeof createExtensionS
     },
   };
   // The factory only needs these registration methods; a full ExtensionAPI fake would obscure the seam.
-  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
+  // oxlint-disable-next-line typescript/consistent-type-assertions
   await createExtensionSessionDispatch("/repos/a", { isEnabled: () => true, ...deps })(api as unknown as ExtensionAPI);
 
   function emit(envelope: unknown): void {
@@ -297,6 +297,8 @@ describe("extension session dispatch input schema", () => {
     { label: "null prompt", input: { prompt: null } },
     { label: "numeric prompt", input: { prompt: 1 } },
     { label: "empty prompt", input: { prompt: "" } },
+    { label: "non-command prompt in command mode", input: { prompt: "Work", awaitCommand: true } },
+    { label: "non-boolean command mode flag", input: { prompt: "/work", awaitCommand: "true" } },
     { label: "blank prompt", input: { prompt: " \t\n" } },
     { label: "prompt over the character limit", input: { prompt: "x".repeat(64 * 1024 + 1) } },
     { label: "prompt over the UTF-8 byte limit", input: { prompt: "é".repeat(32 * 1024 + 1) } },

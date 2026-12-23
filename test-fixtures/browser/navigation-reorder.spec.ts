@@ -101,9 +101,15 @@ for (const kind of ["project", "workspace", "session", "machine"]) {
         return Promise.resolve();
       };
     });
-    await menu.getByRole("button", { name: `Copy ${kind} ID`, exact: true }).click();
+    await copyId.getByRole("button", { name: `Copy ${kind} ID`, exact: true }).click();
     await expect(page.locator("body")).toHaveAttribute("data-copied-text", id);
-    await expect(menu.getByRole("button", { name: "Copied", exact: true })).toBeVisible();
+    await expect(copyId.getByRole("button", { name: "Copied", exact: true })).toBeVisible();
+    if (kind === "session") {
+      await menu.getByRole("button", { name: "Copy session link", exact: true }).click();
+      await expect(page.locator("body")).toHaveAttribute("data-copied-text", new URL(`./?machine=local&session=${id}&view=chat`, page.url()).href);
+      await expect(copyId.getByRole("button", { name: "Copy session ID", exact: true })).toBeVisible();
+      await expect(menu.getByRole("button", { name: "Copied", exact: true })).toHaveCount(1);
+    }
     await expect(menu).toBeVisible();
     await expect(page.locator("#selected")).toBeEmpty();
   });
@@ -233,7 +239,7 @@ test("the preview retains scoped theme styles and long-label geometry outside co
   });
   const source = await page.locator('[data-reorder-id="3"]').boundingBox();
   if (!source) throw new Error("Missing source row");
-  // Pointer coordinates are rounded to device pixels by Firefox and WebKit.
+  // Allow subpixel rounding between pointer coordinates and rendered geometry.
   expect(Math.abs(geometry.top - (end.y - source.height / 2))).toBeLessThanOrEqual(1);
   expect(geometry.labelRight).toBeLessThanOrEqual(geometry.right);
   // The opaque top-layer preview must not cover the full landing line.

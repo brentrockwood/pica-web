@@ -77,6 +77,7 @@ function runtimeContext(patch: Partial<PluginRuntimeContext> = {}): PluginRuntim
     selectMainView: noop,
     selectWorkspaceTool: noop,
     openTerminal: noop,
+    // oxlint-disable-next-line typescript/no-deprecated -- Fakes implement the full host action contract, including the deprecated alias.
     refreshFiles: noop,
     refreshWorkspacePanels: noop,
     refreshAppData: noop,

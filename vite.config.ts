@@ -7,6 +7,7 @@ import { defineConfig, normalizePath } from "vite";
 import { effectivePiWebConfig } from "./src/config";
 import { developmentAllowedHosts } from "./src/shared/hostAccess";
 import { DEPLOYMENT_MANIFEST_CONTENT_TYPE, DEPLOYMENT_MANIFEST_PATH, createDeploymentFlavorResolver, deploymentHtmlForFlavor, deploymentIdentityAssetForPath, deploymentManifestForFlavor, isDeploymentIdentityAssetPath } from "./src/server/deploymentIdentity";
+import { icuBrowserModules, icuModuleDirectory, installedBrowserModules } from "./src/server/installedBrowserModules";
 import { detectPiWebInstallation } from "./src/server/piWebStatus";
 import { fetchThemeBootstrap, injectThemeBootstrap } from "./src/server/themeBootstrap";
 
@@ -224,24 +225,41 @@ export function devThemeBootstrapPlugin(load = () => fetchThemeBootstrap(`http:/
 }
 
 export default defineConfig({
-  plugins: [devDocsPlugin(), devDeploymentIdentityPlugin(), manualRefreshPlugin(), devThemeBootstrapPlugin()],
+  plugins: [devDocsPlugin(), devDeploymentIdentityPlugin(), manualRefreshPlugin(), devThemeBootstrapPlugin(), {
+    name: "pi-web-installed-icu-imports",
+    apply: "build",
+    transformIndexHtml() {
+      const imports = Object.fromEntries(icuBrowserModules.map(({ id, path }) => [id, `./${path}`]));
+      return [{ tag: "script", attrs: { type: "importmap" }, injectTo: "head-prepend",
+        children: JSON.stringify({ scopes: { [`./${icuModuleDirectory}`]: imports } }) }];
+    },
+  }],
   root: "src/client",
   base: "./",
   build: {
     outDir: "../../dist/client",
     emptyOutDir: true,
+    // Minification strips upstream notices; ship bundled packages' licenses instead.
+    license: { fileName: "licenses/bundled-dependencies.md" },
     // Accept the measured ~1,570 kB main chunk, but flag growth beyond ~15%.
     chunkSizeWarningLimit: 1800,
-    rollupOptions: {
+    rolldownOptions: {
+      external: installedBrowserModules.map(({ id }) => id),
       output: {
-        manualChunks(id) {
-          if (!id.includes("node_modules")) return;
-          if (id.includes("@codemirror/legacy-modes")) return "vendor-editor-legacy";
-          if (id.includes("@lezer/common") || id.includes("@lezer/highlight") || id.includes("@lezer/lr")) return "vendor-editor-core";
-          if (id.includes("@codemirror/lang-") || id.includes("@lezer/")) return "vendor-editor-languages";
-          if (id.includes("@codemirror") || id.includes("codemirror")) return "vendor-editor-core";
-          if (id.includes("@xterm")) return "vendor-terminal";
-          return undefined;
+        // Imports resolve from dist/client/assets/, including behind a nested proxy.
+        paths: Object.fromEntries(installedBrowserModules.map(({ id, path }) => [id, `../${path}`])),
+        codeSplitting: {
+          groups: [{
+            name(id) {
+              if (!id.includes("node_modules")) return null;
+              if (id.includes("@codemirror/legacy-modes")) return "vendor-editor-legacy";
+              if (id.includes("@lezer/common") || id.includes("@lezer/highlight") || id.includes("@lezer/lr")) return "vendor-editor-core";
+              if (id.includes("@codemirror/lang-") || id.includes("@lezer/")) return "vendor-editor-languages";
+              if (id.includes("@codemirror") || id.includes("codemirror")) return "vendor-editor-core";
+              if (id.includes("@xterm")) return "vendor-terminal";
+              return null;
+            },
+          }],
         },
       },
     },
@@ -259,6 +277,7 @@ export default defineConfig({
     proxy: {
       "/api": { target: `http://localhost:${String(apiPort)}`, ws: true },
       "/pi-web-plugins": { target: `http://localhost:${String(apiPort)}` },
+      "/pi-web-dependencies": { target: `http://localhost:${String(apiPort)}` },
       "/pi-web-theme-assets": { target: `http://localhost:${String(apiPort)}` },
     },
   },

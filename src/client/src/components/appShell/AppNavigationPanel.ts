@@ -10,6 +10,7 @@ import type { NavigationSectionMeasurement } from "./NavigationSectionResizeHand
 import "./NavigationSectionResizeHandle";
 import { customElement, property, query, state } from "lit/decorators.js";
 import type { Machine, MachineHealth, Project, SessionActivity, SessionInfo, SessionStatus, Workspace } from "../../api";
+import type { WorkspaceRemovalStatuses } from "../../workspaceDeletion";
 import type { MachineStatusSnapshot } from "../../../../shared/machineStatus";
 import type { SessionLabelItem, WorkspaceLabelItem } from "../../plugins/types";
 import { selectedMachineId } from "../../controllers/types";
@@ -42,6 +43,7 @@ export class AppNavigationPanel extends LitElement {
   @property({ attribute: false }) projects: Project[] = [];
   @property({ attribute: false }) selectedProject?: Project;
   @property({ type: Boolean }) workspaceSelectionVisible = true;
+  @property({ attribute: false }) createWorkspaceAction?: Pick<import("../../actions").AppAction, "title" | "run">;
   @property({ attribute: false }) workspaces: Workspace[] = [];
   @property({ attribute: false }) selectedWorkspace?: Workspace;
   @property({ attribute: false }) sessions: SessionInfo[] = [];
@@ -53,7 +55,7 @@ export class AppNavigationPanel extends LitElement {
   @property({ attribute: false }) sessionStatuses: Record<string, SessionStatus> = {};
   @property({ attribute: false }) sendingPrompts: Record<string, true> = {};
   @property({ attribute: false }) unreadSessionIds: ReadonlySet<string> = new Set();
-  @property({ attribute: false }) deletingWorkspaceIds: string[] = [];
+  @property({ attribute: false }) workspaceRemovalStatuses: WorkspaceRemovalStatuses = new Map();
   // Unlike event callbacks, this provider affects rendered content; replacements
   // must remain reactive inputs to WorkspaceList.
   @property({ attribute: false }) workspaceLabelItems: (workspace: Workspace) => WorkspaceLabelItem[] = () => [];
@@ -75,6 +77,7 @@ export class AppNavigationPanel extends LitElement {
   @property({ attribute: false }) onToggleWorkspaces?: () => void;
   @property({ attribute: false }) onToggleSessions?: () => void;
   @property({ attribute: false }) onSelectProject?: (project: Project) => void | Promise<void>;
+  @property({ attribute: false }) onProjectSettings?: (project: Project) => void;
   @property({ attribute: false }) onCloseProject?: (project: Project) => void | Promise<void>;
   @property({ attribute: false }) onMoveProject?: (project: Project, direction: -1 | 1) => void;
   @property({ attribute: false }) onReorderProject?: (project: Project, neighbor: Project, position: "before" | "after") => void;
@@ -86,8 +89,10 @@ export class AppNavigationPanel extends LitElement {
   @property({ attribute: false }) onReorderSessionPin?: ((session: SessionInfo, neighbor: SessionInfo, position: "before" | "after") => void) | undefined;
   @property({ attribute: false }) onSelectWorkspace?: (workspace: Workspace) => void | Promise<void>;
   @property({ attribute: false }) onDeleteWorkspace?: (workspace: Workspace) => void | Promise<void>;
+  @property({ attribute: false }) onViewWorkspaceRemovalOutput?: (workspace: Workspace) => void;
   @property({ attribute: false }) onStartSession?: () => void | Promise<void>;
   @property({ attribute: false }) onSelectSession?: (session: SessionInfo) => void | Promise<void>;
+  @property({ attribute: false }) onRenameSession?: (session: SessionInfo) => void;
   @property({ attribute: false }) onArchiveSession?: (session: SessionInfo) => void | Promise<void>;
   @property({ attribute: false }) onArchiveSessionWithDescendants?: (session: SessionInfo) => void | Promise<void>;
   @property({ attribute: false }) onArchiveSessions?: (sessions: SessionInfo[]) => void | Promise<void>;
@@ -103,6 +108,7 @@ export class AppNavigationPanel extends LitElement {
   @property({ attribute: false }) onCleanupSessions?: () => void | Promise<void>;
   @property({ attribute: false }) onArchivedCollapsed?: () => void | Promise<void>;
   @property({ attribute: false }) onSelectMachine?: (machine: Machine) => void | Promise<void>;
+  @property({ attribute: false }) onMachineDetails?: (machine: Machine) => void;
   @property({ attribute: false }) onEditMachine?: (machine: Machine) => void;
   @property({ attribute: false }) onRemoveMachine?: (machine: Machine) => void | Promise<void>;
   @property({ attribute: false }) onFocusNavigationTarget?: (target: NavigationFocusTarget) => void | Promise<void>;
@@ -173,6 +179,7 @@ export class AppNavigationPanel extends LitElement {
   private readonly childCallbacks = {
     toggleProjects: () => { this.onToggleProjects?.(); },
     selectProject: (project: Project) => this.onSelectProject?.(project),
+    projectSettings: (project: Project) => { this.onProjectSettings?.(project); },
     closeProject: (project: Project) => this.onCloseProject?.(project),
     moveProject: (project: Project, direction: -1 | 1) => this.onMoveProject?.(project, direction),
     reorderProject: (project: Project, neighbor: Project, position: "before" | "after") => this.onReorderProject?.(project, neighbor, position),
@@ -185,10 +192,12 @@ export class AppNavigationPanel extends LitElement {
     toggleWorkspaces: () => { this.onToggleWorkspaces?.(); },
     selectWorkspace: (workspace: Workspace) => this.onSelectWorkspace?.(workspace),
     deleteWorkspace: (workspace: Workspace) => this.onDeleteWorkspace?.(workspace),
+    viewWorkspaceRemovalOutput: (workspace: Workspace) => this.onViewWorkspaceRemovalOutput?.(workspace),
     toggleSessions: () => { this.onToggleSessions?.(); },
     archivedCollapsed: () => this.onArchivedCollapsed?.(),
     startSession: () => this.onStartSession?.(),
     selectSession: (session: SessionInfo) => this.onSelectSession?.(session),
+    renameSession: (session: SessionInfo) => { this.onRenameSession?.(session); },
     archiveSession: (session: SessionInfo) => this.onArchiveSession?.(session),
     archiveSessionWithDescendants: (session: SessionInfo) => this.onArchiveSessionWithDescendants?.(session),
     archiveSessions: (sessions: SessionInfo[]) => this.onArchiveSessions?.(sessions),
@@ -218,6 +227,7 @@ export class AppNavigationPanel extends LitElement {
         <machine-switcher
           .machines=${this.machines}
           .selected=${this.selectedMachine}
+          .onDetails=${this.onMachineDetails}
           .onEdit=${this.onEditMachine}
           .statuses=${this.machineStatuses}
           .statusSnapshots=${this.machineStatusSnapshots}
@@ -236,6 +246,7 @@ export class AppNavigationPanel extends LitElement {
               <path d="M13 2 4 14h7l-1 8 10-13h-7V2Z"></path>
             </svg>
             <span class="actions-label">${m.t("actions")}</span>
+            <shortcut-hint action="core:actions.show"></shortcut-hint>
           </button>
         </div>
       </header>
@@ -248,6 +259,7 @@ export class AppNavigationPanel extends LitElement {
           .statusSnapshots=${this.machineStatusSnapshots}
           .collapsible=${this.collapsible}
           .collapsed=${this.machinesCollapsed}
+          .onDetails=${this.onMachineDetails}
           .onEdit=${this.onEditMachine}
           .onToggleCollapsed=${() => { this.onToggleMachines?.(); }}
           .onSelect=${(machine: Machine) => this.onSelectMachine?.(machine)}
@@ -269,6 +281,7 @@ export class AppNavigationPanel extends LitElement {
         .collapsed=${this.projectsCollapsed}
         .onToggleCollapsed=${this.childCallbacks.toggleProjects}
         .onSelect=${this.childCallbacks.selectProject}
+        .onProjectSettings=${this.onProjectSettings === undefined ? undefined : this.childCallbacks.projectSettings}
         .onClose=${this.childCallbacks.closeProject}
         .onMove=${this.childCallbacks.moveProject}
         .onReorder=${this.onReorderProject === undefined ? undefined : this.childCallbacks.reorderProject}
@@ -282,17 +295,19 @@ export class AppNavigationPanel extends LitElement {
         style=${styleMap(this.sectionSizeStyle("workspaces"))}
         ?data-manual-size=${!this.compact && this.sectionSizes.height("workspaces") !== undefined}
         .workspaces=${this.workspaces}
+        .createAction=${this.createWorkspaceAction}
         .projectId=${this.selectedProject?.id ?? ""}
         .selected=${this.selectedWorkspace}
         .machineId=${this.selectedMachine?.id ?? "local"}
         .statusSnapshot=${this.selectedMachineStatusSnapshot()}
-        .deletingWorkspaceIds=${this.deletingWorkspaceIds}
+        .workspaceRemovalStatuses=${this.workspaceRemovalStatuses}
         .collapsible=${this.collapsible}
         .collapsed=${this.workspacesCollapsed}
         .workspaceLabelItems=${this.workspaceLabelItems}
         .onToggleCollapsed=${this.childCallbacks.toggleWorkspaces}
         .onSelect=${this.childCallbacks.selectWorkspace}
         .onDelete=${this.childCallbacks.deleteWorkspace}
+        .onViewRemovalOutput=${this.onViewWorkspaceRemovalOutput === undefined ? undefined : this.childCallbacks.viewWorkspaceRemovalOutput}
         .onMove=${this.childCallbacks.moveWorkspace}
         .onReorder=${this.onReorderWorkspace === undefined ? undefined : this.childCallbacks.reorderWorkspace}
         .onFocusPreviousSection=${this.childCallbacks.previousFromWorkspaces}
@@ -327,6 +342,7 @@ export class AppNavigationPanel extends LitElement {
         .onArchivedCollapsed=${this.childCallbacks.archivedCollapsed}
         .onStart=${this.childCallbacks.startSession}
         .onSelect=${this.childCallbacks.selectSession}
+        .onRename=${this.onRenameSession === undefined ? undefined : this.childCallbacks.renameSession}
         .onArchive=${this.childCallbacks.archiveSession}
         .onArchiveWithDescendants=${this.childCallbacks.archiveSessionWithDescendants}
         .onArchiveMany=${this.childCallbacks.archiveSessions}
@@ -449,7 +465,7 @@ function nextVisibleNavigationTarget(section: NavigationSection, machines: reado
 }
 
 // Only a machine choice makes the machines section navigable: with a single
-// machine the switcher is a static identity, and compact mode has no list.
+// machine there is no selection step and compact mode has no machine list.
 function visibleNavigationSections(machines: readonly Machine[], workspaceSelectionVisible: boolean): NavigationSection[] {
   return NAVIGATION_SECTION_ORDER.filter((section) => (section !== "machines" || shouldShowMachinesSection(machines))
     && (section !== "workspaces" || workspaceSelectionVisible));

@@ -13,6 +13,11 @@ export default {
   openNavigationTitle: message("Open Navigation", "Command to open the navigation view."),
   openNavigationDescription: message("Find destinations and manage pinned tabs", "Description of the navigation view command."),
   groupNavigation: message("Navigation", "Group for navigation and keyboard focus commands."),
+  machineDetailsTitle: message("Machine Details", "Command to open details for the selected machine."),
+  machineDetailsDescription: message("View or change the selected machine’s installation name.", "Description of the machine details command."),
+  toggleSessionPinDescription: message("Pin or unpin the selected session in the sidebar", "Description of the single shortcut for toggling a session pin."),
+  jumpTopDescription: message("Scroll to the beginning of the loaded chat history", "Description of the transcript jump to top command."),
+  jumpEndDescription: message("Scroll to the end of the chat history", "Description of the transcript jump to end command."),
   focusMachinesTitle: message("Focus Machines", "Command to move keyboard focus to the machine selector."),
   focusMachinesDescription: message("Move keyboard focus to the machine selector", "Description of the machine focus command."),
   focusProjectsTitle: message("Focus Projects", "Command to move keyboard focus to the projects list."),
@@ -21,4 +26,6 @@ export default {
   focusWorkspacesDescription: message("Move keyboard focus to the workspaces list", "Description of the workspaces focus command."),
   focusSessionsTitle: message("Focus Sessions", "Command to move keyboard focus to the sessions list."),
   focusSessionsDescription: message("Move keyboard focus to the sessions list", "Description of the sessions focus command."),
+  focusTabsTitle: message("Focus Tabs", "Command to move keyboard focus to the tab bar."),
+  focusTabsDescription: message("Use Left and Right to move between tabs and Enter to open one", "Description of the tab focus command."),
 };

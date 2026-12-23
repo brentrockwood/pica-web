@@ -17,7 +17,13 @@ beforeEach(async () => {
   vi.stubGlobal("window", frame);
   vi.stubGlobal("parent", owner);
   render.mockResolvedValue({ svg: "<svg>diagram</svg>" });
-  sanitize.mockImplementation((svg: string) => svg);
+  sanitize.mockImplementation(() => {
+    const fragment = document.createDocumentFragment();
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 300 120");
+    fragment.append(svg);
+    return fragment;
+  });
   await import("./mermaid-engine");
 });
 afterEach(() => {
@@ -34,31 +40,34 @@ function send(data: unknown, source: unknown = owner): void {
 
 it("applies the supplied palette without weakening sandbox rendering settings or SVG sanitization", async () => {
   expect(owner.postMessage).toHaveBeenCalledWith({ type: "mermaid-ready" }, "*");
-  send({ type: "mermaid-render", text: "graph TD; A-->B", theme });
+  send({ type: "mermaid-render", id: 1, width: 640, text: "graph TD; A-->B", theme });
   await vi.waitFor(() => { expect(owner.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: "mermaid-rendered" }), "*"); });
   const themeVariables: unknown = expect.objectContaining({ background: "#181818", primaryColor: "#222222", primaryTextColor: "#c8c8c8", primaryBorderColor: "#424242", lineColor: "#dedede", edgeLabelBackground: "#181818", darkMode: true });
   expect(initialize).toHaveBeenCalledWith(expect.objectContaining({
     theme: "base", htmlLabels: false, securityLevel: "strict", startOnLoad: false, maxTextSize: 100_000, maxEdges: 500, themeVariables,
   }));
-  expect(render).toHaveBeenCalledWith("diagram", "graph TD; A-->B");
+  expect(render).toHaveBeenCalledWith("diagram", "graph TD; A-->B", expect.any(HTMLElement));
   expect(sanitize).toHaveBeenCalledWith("<svg>diagram</svg>", expect.objectContaining({ FORBID_TAGS: ["foreignObject", "a", "script", "image", "use"] }));
-  send({ type: "mermaid-render", text: "second source", theme });
-  expect(render).toHaveBeenCalledOnce();
+  send({ type: "mermaid-render", id: 2, width: 640, text: "second source", theme: { ...theme, text: "#dddddd" } });
+  await vi.waitFor(() => { expect(owner.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: "mermaid-rendered", id: 2 }), "*"); });
+  expect(initialize.mock.lastCall?.[0]).toMatchObject({ themeVariables: { primaryTextColor: "#dddddd" } });
 });
 
-it("ignores foreign messages and malformed theme colors before accepting a valid request", () => {
-  send({ type: "mermaid-render", text: "source", theme }, {});
+it("ignores foreign messages and rejects malformed themes without blocking the next request", async () => {
+  send({ type: "mermaid-render", id: 1, width: 640, text: "source", theme }, {});
+  expect(owner.postMessage).toHaveBeenCalledOnce();
   for (const invalid of [null, {}, { ...theme, text: "red" }, { ...theme, background: "#fff; color:red" }, { ...theme, darkMode: "true" }]) {
-    send({ type: "mermaid-render", text: "source", theme: invalid });
+    send({ type: "mermaid-render", id: 1, width: 640, text: "source", theme: invalid });
   }
+  expect(owner.postMessage).toHaveBeenCalledWith({ type: "mermaid-error", id: 1 }, "*");
   expect(render).not.toHaveBeenCalled();
-  send({ type: "mermaid-render", text: "valid", theme });
-  expect(render).toHaveBeenCalledOnce();
+  send({ type: "mermaid-render", id: 1, width: 640, text: "valid", theme });
+  await vi.waitFor(() => { expect(render).toHaveBeenCalledOnce(); });
 });
 
 it("reports rendering failure without publishing a successful preview", async () => {
   render.mockRejectedValue(new Error("bad diagram"));
-  send({ type: "mermaid-render", text: "bad", theme });
-  await vi.waitFor(() => { expect(owner.postMessage).toHaveBeenCalledWith({ type: "mermaid-error" }, "*"); });
+  send({ type: "mermaid-render", id: 1, width: 640, text: "bad", theme });
+  await vi.waitFor(() => { expect(owner.postMessage).toHaveBeenCalledWith({ type: "mermaid-error", id: 1 }, "*"); });
   expect(owner.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: "mermaid-rendered" }), "*");
 });

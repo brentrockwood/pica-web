@@ -22,7 +22,7 @@ afterEach(async () => {
 describe("optional shipped Pi packages", () => {
   it.each([
     ["@jmfederico/pi-web-scheduled-tasks", "scheduled-tasks"],
-    ["@jmfederico/pi-web-private-input", "private-input"],
+    ["@jmfederico/pi-relay-beta", "relays-beta"],
   ])("offers %s for explicit installation without authorizing auto-installation", (id, directory) => {
     expect(KNOWN_PI_PACKAGES.find((known) => known.id === id)?.shippedPathSegments).toEqual(["dist", "pi-packages", directory]);
     expect(KNOWN_AUTO_INSTALLABLE_PI_PACKAGE_IDS).not.toContain(id);

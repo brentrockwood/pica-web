@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ASK_USER_COMMENT_MAX_LENGTH, ASK_USER_TEXT_MAX_LENGTH, EXTENSION_DIALOG_TEXT_MAX_LENGTH, SESSION_NOTIFICATION_LIMIT, SESSION_NOTIFICATION_MESSAGE_BYTES, SESSION_UNREAD_CATALOG_ID_MAX_LENGTH } from "../../../shared/apiTypes";
+import { ASK_USER_COMMENT_MAX_LENGTH, ASK_USER_CONTEXT_MAX_LENGTH, ASK_USER_TEXT_MAX_LENGTH, EXTENSION_DIALOG_TEXT_MAX_LENGTH, SESSION_NOTIFICATION_LIMIT, SESSION_NOTIFICATION_MESSAGE_BYTES, SESSION_UNREAD_CATALOG_ID_MAX_LENGTH } from "../../../shared/apiTypes";
 import { parseAskUserRequest, parseAskUserOutcome, parseAuthProvidersResponse, parseCommandResult, parseExtensionDialogCloseResponse, parseFileContentResponse, parseFileSuggestion, parseMachine, parseMachineRuntime, parseMessagePage, parseMcpAuthServersResponse, parseOAuthFlowState, parsePiPackageMutationResponse, parsePiPackagesResponse, parsePiWebConfigResponse, parsePiWebPluginsResponse, parsePiWebRuntimeResponse, parsePiWebStatusResponse, parseRealtimeStreamEvent, parseSessionBulkArchiveResponse, parseSessionBulkDeleteArchivedResponse, parseSessionCleanupExecuteResponse, parseSessionCleanupPreviewResponse, parseSessionInfo, parseSessionModelCatalogResponse, parseSessionNotificationInboxEvent, parseSessionNotificationInboxSnapshot, parseSessionStartupProgressEvent, parseSessionStatus, parseSessionStreamEvent, parseSessionStreamSnapshot, parseSessionTreeForkResult, parseSessionTreeNavigateResult, parseSessionTreeSnapshot, parseSessionUnreadCatalogSnapshot, parseSessionUnreadEvent, parseSlashCommand, parseWorkspace, parseWorkspaceProviderResolution } from "./parsers";
 
 const legacyActivityWarning = {
@@ -8,6 +8,13 @@ const legacyActivityWarning = {
 };
 
 describe("API parsers", () => {
+  it("validates live updates to public session metadata, including a cleared snapshot", () => {
+    const event = { type: "session.metadata", sessionId: "s", metadata: { example: { active: true } } };
+    expect(parseRealtimeStreamEvent(event)).toEqual(event);
+    expect(parseRealtimeStreamEvent({ ...event, metadata: {} })).toEqual({ ...event, metadata: {} });
+    expect(() => parseRealtimeStreamEvent({ ...event, metadata: { example: [true] } })).toThrow();
+  });
+
   it("preserves optional intervention state and validates live transitions", () => {
     const info = { id: "s", path: "/s.jsonl", cwd: "/repo", created: "now", modified: "now", messageCount: 1, firstMessage: "hi" };
     for (const interventionRequired of [true, false]) {
@@ -90,7 +97,7 @@ describe("API parsers", () => {
   });
 
   it("retains deployment defaults and setting source metadata, rejecting malformed metadata", () => {
-    const response = { path: "config.json", exists: true, config: {}, effectiveConfig: {}, envOverrides: { host: false, port: false, allowedHosts: false, spawnSessions: false, subsessions: false, sessionMessages: false, askUser: false }, defaultsConfig: { basePaths: [], environmentFacts: false, extensionDialogsTimeoutMs: 0 }, defaultsPath: "defaults.json", enforcedSettings: { "/quietMode": "PI_WEB_QUIET_MODE" }, configSources: { "/basePaths": "defaults" } };
+    const response = { path: "config.json", exists: true, config: {}, effectiveConfig: {}, envOverrides: { host: false, port: false, allowedHosts: false, spawnSessions: false, subsessions: false, sessionMessages: false, askUser: false }, defaultsConfig: { basePaths: [], environmentFacts: false, extensionDialogsTimeoutMs: 0, logLevel: "debug", httpAccessLog: false }, defaultsPath: "defaults.json", enforcedSettings: { "/quietMode": "PI_WEB_QUIET_MODE" }, configSources: { "/basePaths": "defaults" } };
     expect(parsePiWebConfigResponse(response)).toEqual(response);
     expect(() => parsePiWebConfigResponse({ ...response, enforcedSettings: { "/quietMode": true } })).toThrow("configuration source");
     expect(() => parsePiWebConfigResponse({ ...response, defaultsConfig: { basePaths: [42] } })).toThrow();
@@ -137,7 +144,7 @@ describe("API parsers", () => {
   });
 
   it("preserves archive destinations for config round-trips without a UI control", () => {
-    const sessionArchive = { directory: "/external/archives" };
+    const sessionArchive = { directory: "/external/archives", root: "/shared" };
     const response = { path: "/tmp/config.json", exists: true, config: { sessionArchive }, effectiveConfig: { sessionArchive }, envOverrides: { host: false, port: false, allowedHosts: false, spawnSessions: false, subsessions: false, sessionMessages: false, askUser: false } };
     expect(parsePiWebConfigResponse(response)).toMatchObject({ config: { sessionArchive }, effectiveConfig: { sessionArchive } });
   });
@@ -423,6 +430,20 @@ describe("API parsers", () => {
         web: { ...response.components.web, installation: { kind: "docker", dockerMode: "hidden" } },
       },
     })).toThrow("Invalid PI WEB Docker mode");
+  });
+
+  it("preserves locked installation status and the stable update command", () => {
+    const installation = { kind: "locked", path: "/data/pi-web/locked" };
+    const update = "'/data/pi-web/locked/bin/pi-web' update";
+    const web = { component: "web", label: "Web/UI", available: true, stale: true, installation };
+    const status = parsePiWebStatusResponse({
+      packageName: "@jmfederico/pi-web", generatedAt: "now",
+      components: { web, sessiond: { ...web, component: "sessiond" } },
+      release: { packageName: "@jmfederico/pi-web", updateAvailable: false }, commands: { update }, messages: [],
+    });
+    expect(status.components.web.installation).toEqual(installation);
+    expect(status.components.web.stale).toBe(true);
+    expect(status.commands.update).toBe(update);
   });
 
   it("parses desired and active PI WEB plugin lifecycle responses", () => {
@@ -877,6 +898,12 @@ describe("API parsers", () => {
     for (const attachmentCount of [-1, 1.5, "2", Infinity]) {
       expect(() => parseSessionStatus({ ...statusWire(), queuedMessages: [{ kind: "steer", text: "invalid", attachmentCount }] })).toThrow();
     }
+  });
+
+  it("preserves the observed agent progress time and accepts statuses without one", () => {
+    const lastAgentProgressAt = "2026-12-12T17:51:39.000Z";
+    expect(parseSessionStatus(statusWire())).not.toHaveProperty("lastAgentProgressAt");
+    expect(parseSessionStatus({ ...statusWire(), lastAgentProgressAt })).toHaveProperty("lastAgentProgressAt", lastAgentProgressAt);
   });
 
   it("preserves the optional queue compatibility reason and accepts older statuses", () => {
@@ -1407,6 +1434,12 @@ describe("API parsers", () => {
         { id: "q2", question: "Which extras?", options: [{ value: "metrics", label: "Metrics" }], multiple: true },
       ],
     });
+  });
+
+  it("keeps ask context and rejects blank context", () => {
+    const context = "😀".repeat(ASK_USER_CONTEXT_MAX_LENGTH);
+    expect(parseAskUserRequest({ ...askRequestWire(), context }).context).toBe(context);
+    expect(() => parseAskUserRequest({ ...askRequestWire(), context: "" })).toThrow("Expected non-empty string field: context");
   });
 
   it("does not adopt legacy pending-question status as conversation state", () => {

@@ -14,7 +14,8 @@ Default presentation and layout live in `src/client/src/theme/base/`, in the `pi
 | Small transcript action | Add `ui-button--small`, optionally with `ui-button--icon` | `uiButtonStyles` |
 | Icon button | Add `ui-button--icon` and an accessible name | `uiButtonStyles` |
 | Primary action | Add `ui-button--primary` | `uiButtonStyles` |
-| Native select | `select.ui-select` | `uiButtonStyles` |
+| Native select in a toolbar | `select.ui-select` | `uiButtonStyles` |
+| Native select in a form | `select.ui-input` | `uiFormStyles` |
 | Tabs | `.ui-tabs` with `button.ui-button.ui-tab`; optionally `ui-tabs--primary` | `uiTabStyles`, `uiToolbarStyles`, and `uiButtonStyles` |
 | File/tree rows | `.ui-file-list`, `button.ui-button.ui-file-row`, `.ui-file-leading`, `.ui-file-label`, optional `.ui-file-meta`; integer `--depth` | `uiFileListStyles` and `uiButtonStyles` |
 | Secondary toolbar | `.ui-toolbar`, with optional `.ui-toolbar-title` and `.ui-toolbar-group` | `uiToolbarStyles` plus `uiButtonStyles` |
@@ -71,6 +72,12 @@ A popup may open only within the active modal's composed subtree, or in the ordi
 
 Local sticky headers, shadows, and decorations can still use small stacking values inside their owner. They must not determine popup or modal precedence. Native plugin dialogs participate in the same modality boundary without importing private host modules.
 
+## Shortcut hints
+
+Place `<shortcut-hint action="core:actions.show"></shortcut-hint>` inside the control that owns the action. Supply its registered action ID, not a key or translated label. The app shell provides resolved badges across shadow roots while the leader is pending. Disabled, unbound and shadowed actions get no badge. The element is decorative and does not replace the control’s accessible name. Shared `.ui-button` styles anchor it automatically; other controls need a positioned parent, such as `position: relative`.
+
+`<shortcut-hints .hints=${hints}>` displays a pending sequence without taking focus. Pass a `ShortcutHints` object with a `prefix` and `choices` containing each localized `title` and remaining `shortcut`, or `undefined` to clear it. Supply resolved, enabled choices from `KeyboardShortcutDispatcher` for app shortcuts. The component only formats and presents these inputs; callers own key handling and dismissal.
+
 ## Sidebar list surfaces
 
 `listStyles` provides `.list-status` for muted, padded loading feedback inside a list body. Use `role="status"` for announcements and `aria-busy` on the loading body.
@@ -105,13 +112,13 @@ The Navigation dialog also uses `ListReorderController`, restricted to dedicated
 
 ## Settings and configuration groups
 
-`uiSettingsStyles` from `ui/settingsStyles.ts` provides flat configuration sections (`ui-settings-section`), headings (`ui-settings-heading`), field stacks (`ui-settings-fields`), action groups (`ui-settings-actions`), config paths (`ui-settings-path`), effective-value summaries (`ui-settings-summary`), and gapless lists/rows (`ui-settings-list`, `ui-settings-row`). Compose these with `uiButtonStyles` and `uiFormStyles`; they do not introduce new controls or state ownership.
+`uiSettingsStyles` from `ui/settingsStyles.ts` provides flat configuration sections (`ui-settings-section`), headings (`ui-settings-heading`), field stacks (`ui-settings-fields`), action groups (`ui-settings-actions`), read-only details (`dl.ui-settings-details`), inset summaries (`ui-settings-summary`), and gapless lists/rows (`ui-settings-list`, `ui-settings-row`). Compose these with `uiButtonStyles` and `uiFormStyles`; they do not introduce new controls or state ownership.
 
 Settings actions use `ui-button--action` to distinguish them from flat navigation and selection rows, including primary actions. Action groups leave an 8px gap between individually bounded controls and stack on narrow screens. This internal modifier is not currently included in the experimental plugin shared-UI bundle.
 
-Sections own their internal padding and a bottom separator. Do not surround them with inset cards or exterior gaps. Paths and effective values can use a neutral background without another outline. Labels stay sentence case. Keep domain-specific layouts, validation, draft state, and save callbacks in the consumer.
+Sections own their internal padding and a bottom separator. Do not surround them with inset cards or exterior gaps. Use `select.ui-input` for settings dropdowns so they match other form fields. Use a description list (`dl.ui-settings-details`) with one `div` per `dt`/`dd` pair for read-only facts. Rows align with the enclosing section and stack at narrow widths. Use `bdi.ui-settings-detail-value--path` for a left-to-right, selectable config path, and `ui-settings-detail-section` for a compact divider before a details group. Show config details after editable controls, and put provenance and reset actions beside the fields they apply to. Use `ui-settings-field-note` for quiet field-level help and provenance, not warnings. Keep domain-specific layouts, validation, draft state, and save callbacks in the consumer.
 
-`SettingsPanelFrame` composes the section heading, refresh action, notices, and slotted content for settings panels. `uiNoticeStyles` from `ui/noticeStyles.ts` provides `ui-notice` with error, success, warning, and info tones. Consumers retain the appropriate live-region role and message content; styling does not announce a message by itself. These internal patterns are not yet part of the public plugin UI styles capability.
+`SettingsPanelFrame` composes the section heading, optional target scope, refresh action, notices, and slotted content for settings panels. `uiNoticeStyles` from `ui/noticeStyles.ts` provides `ui-notice` with error, success, warning, and info tones. Consumers retain the appropriate live-region role and message content; styling does not announce a message by itself. These internal patterns are not yet part of the public plugin UI styles capability.
 
 ### Navigating to a setting
 
@@ -129,7 +136,7 @@ Chat navigation arrows render as one bordered group anchored to the message inpu
 
 The statistics footer is non-interactive: it extends into the shell's reserved bottom safe area, has a minimum height of 32px or the bottom inset (whichever is larger), and vertically centres its text. The shell continues to reserve its bottom inset for every other surface, keeping interactive controls above it. Persistent application and session warnings belong to the ordinary Notices panel, not separate banners, the composer, or the statistics footer. Core Notices accepts a client-owned notice provider alongside selected-session warnings, so gateway conditions remain available without a workspace or session. Its existing row renderer supports optional action buttons; runtime warning payloads cannot supply executable actions. Availability and badges count both sources. Session dismissals remain session-scoped; application notices clear when their owning condition resolves. Browser errors, server event notices, and Pi session notifications share the application-shell notification area described below.
 
-Composer control purposes and default-action states have [supported hooks](theme-styling-contract.md#composer-controls) on the existing toolbar groups and native buttons; no extra wrapper is needed. The editor keeps a two-line text minimum even when empty or containing one line. Vertical padding belongs to the editor frame, outside the scroller, so long drafts retain top and bottom clearance at the 220px height cap.
+Composer control purposes and default-action states have [supported hooks](theme-styling-contract.md#composer-controls) on the existing toolbar groups and native buttons; no extra wrapper is needed. In a narrow pane, the model button stacks the provider above the model name. If the model name is too long, it truncates from the start to keep the identifying suffix visible. Its accessible name and tooltip retain the full identifier. Shorten the model label before moving actions to another row. The editor keeps a two-line text minimum even when empty or containing one line. Vertical padding belongs to the editor frame, outside the scroller, so long drafts retain top and bottom clearance at the 220px height cap.
 
 ### Notification area
 
@@ -141,18 +148,18 @@ Dismiss and Retry call the item's owner. Clear captures only the displayed dismi
 
 ### Message frames
 
-`components/chat/MessageFrame.ts` provides the shared Lit rendering helper for message content, actions, and metadata. `theme/base/messageFrameStyles.ts` owns its layout. It introduces no shadow root or state: transcript templates supply the heading, action menu, body, and metadata region.
+`components/chat/MessageFrame.ts` provides the shared Lit rendering helper for message content and actions. `theme/base/messageFrameStyles.ts` owns its layout. It introduces no shadow root or state: transcript templates supply the heading, action menu, and body.
 
 Choose action placement explicitly:
 
 - `corner`: ordinary conversation messages and user/assistant messages inside activity groups. The accessible role label is visually hidden; actions overlay the content's bottom-inline-end corner without a separate header row.
 - `header`: messages with a visible label, including system notices and tool-image output. Source-only rows can omit the body; bundle headings can omit actions.
 
-Metadata follows the content area, outside the action anchor. Each content area isolates its local controls so they cannot paint over the activity group's sticky heading. Disabling visual effects does not change action placement. Headerless tool executions and question records retain their own surfaces without a message frame.
+The action popover shows message details before its buttons on the same row when space allows. Otherwise the button strip moves to the next row. Neither layout moves the message or its trigger. Each content area isolates its local controls so they cannot paint over the activity group's sticky heading. Disabling visual effects does not change action placement. Headerless tool executions and question records retain their own surfaces without a message frame.
 
 System messages use the same header-placement frame with a neutral background, a visible label, and full-contrast body text. Standalone messages have a restrained leading edge; grouped messages retain their activity group's boundary. Session messages split the sender header from the body only when `customType: "session.message"` has string content, a nonempty `details.sendingSessionId`, and a string `details.body`. The sender link opens the session-only route on the message's machine, which resolves the sender's workspace on page load. The body is displayed verbatim from that metadata, without stripping a prefix from the original content. Legacy messages without body metadata, unknown types, and malformed metadata retain their original presentation under the default System heading. The persisted and agent-facing content still includes attribution; browser display text does not change history, original action text, or custom-renderer input. Message prose is never used to infer a sender, severity, or lifecycle state.
 
-The frame exposes the supported `.chat-message-*` content/header/body hooks only when rendering a conversation bubble; activity messages do not become conversation bubbles by sharing the layout. Consumers own content padding and may set `--message-frame-header-padding` and `--message-frame-meta-padding`. These frame details are internal, not plugin theme compatibility hooks.
+The frame exposes the supported `.chat-message-*` content/header/body hooks only when rendering a conversation bubble; activity messages do not become conversation bubbles by sharing the layout. Consumers own content padding and may set `--message-frame-header-padding`. These frame details are internal, not plugin theme compatibility hooks.
 
 ### Activity-group layout contract
 
@@ -190,7 +197,7 @@ Also prefer consistent visibility and behavior across input types. Avoid pointer
 
 - Primitives own control sizing, padding, borders, hover, focus, selected, disabled, and danger treatments. Change those centrally rather than copying them into each screen.
 - Consumers own layout and domain content: labels, counts, tree indentation, popup placement, and callbacks. Preserve semantic classes used by controllers and tests alongside primitive classes.
-- Standalone buttons default to 44px targets. Secondary toolbars, popup items, and compact buttons use 32px targets. Small transcript actions use 28px targets with 14px icons, matching the chat corner arrows. Message headers use a single always-visible ellipsis trigger for every input type. Clicking it reveals a single-row icon strip to its left; overflow scrolls horizontally rather than wrapping. `pi-message-actions-menu` owns native popover dismissal and placement; consumers supply accessible icon buttons. Corner-placement message frames overlay controls at the bottom-inline-end without reserving a text column or header row, both in ordinary conversations and inside activity groups. The closed trigger has no background. Expanded controls use an opaque background matching the transcript surface and a subtle inset shadow for contrast; expanded message information follows the message body. Respect reduced-motion preferences when revealing the strip. Control dimensions do not change with pointer type. Compact file/tree rows remain 32px, with matching 16px indentation in Files and Git.
+- Standalone buttons default to 44px targets. Secondary toolbars, popup items, and compact buttons use 32px targets. Small transcript actions use 28px targets with 14px icons, matching the chat corner arrows. Message headers use a single always-visible ellipsis trigger for every input type. Clicking it reveals message details and a single-row icon strip on the inline-start side; the strip scrolls horizontally rather than breaking into multiple lines. `pi-message-actions-menu` owns native popover dismissal and placement; consumers supply accessible icon buttons. Corner-placement message frames overlay controls at the bottom-inline-end without reserving a text column or header row, both in ordinary conversations and inside activity groups. The closed trigger has no background. Expanded controls use an opaque background matching the transcript surface and a subtle inset shadow for contrast. Respect reduced-motion preferences when revealing the strip. Control dimensions do not change with pointer type. Compact file/tree rows remain 32px, with matching 16px indentation in Files and Git.
 - Toolbars (`.ui-toolbar`) own a 1px bottom separator by default. Use `ui-toolbar--borderless` for embedded control strips or footer toolbars whose containing surface already owns the boundary. Tab strips (`.ui-tabs`) keep their existing consumer-owned boundaries.
 - Use shared separators, not repeated outlines or exterior gaps between related controls. A group followed by empty bar space needs a trailing boundary; use `ui-toolbar-group--bounded` rather than a one-off button border. Its separator shares the next group's leading border when the gap collapses. Do not add a trailing separator where the bar edge already bounds the group. Keep meaningful separation between unrelated groups.
 - Keep the subsession disclosure as a muted, specialized tree control (24px for every pointer type), not a toolbar button. Its size does not depend on touch capability. Expansion changes the chevron, not the text color; preserve hover and keyboard-focus feedback.
