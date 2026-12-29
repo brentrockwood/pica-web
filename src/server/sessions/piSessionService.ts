@@ -1162,6 +1162,8 @@ export interface PiSessionServiceDependencies {
   heartbeatIntervalMs?: number;
   /** Idle time after which a finished tracked subsession's runtime is released; 0 disables. Default 10 minutes. */
   subsessionIdleReleaseMs?: number;
+  /** Idle time a one-shot run stays hosted after its initial turn settles, so its caller can still connect; 0 releases at once. Default 1 minute. */
+  oneShotReleaseGraceMs?: number;
   /** Refresh browser session lists after agent-requested archival. */
   onSessionArchived?: (cwd: string) => void | Promise<void>;
   workspaceActivity?: Pick<WorkspaceActivityService, "applySessionStatus" | "applySessionActivity" | "removeSession" | "reconcileSessionActivity" | "applySessionIntervention">;
@@ -1282,7 +1284,9 @@ export class PiSessionService implements SessionRouteService {
    * see scheduleOneShotRelease. Keyed by the runtime's session object: a later
    * on-demand re-host of the same transcript is ordinary user hosting.
    */
-  private readonly oneShotReleases = new WeakMap<PiAgentSession, { sessionId: string; armed: boolean; userMessages: number }>();
+  private readonly oneShotReleases = new WeakMap<PiAgentSession, { sessionId: string; armed: boolean; userMessages: number; graceMs?: number; graceUntil?: number }>();
+  private readonly oneShotGraceTimers = new WeakSet<PiAgentSession>();
+  private readonly oneShotReleaseGraceMs: number;
   private readonly oneShotReleaseScheduled = new WeakSet<PiAgentSession>();
   private readonly oneShotReleaseOperations = new Set<Promise<void>>();
   private oneShotReleaseStopped = false;
@@ -1389,6 +1393,7 @@ export class PiSessionService implements SessionRouteService {
     this.logger = deps.logger ?? noopLogger;
     this.now = deps.now ?? (() => new Date());
     this.subsessionIdleReleaseMs = deps.subsessionIdleReleaseMs ?? DEFAULT_SUBSESSION_IDLE_RELEASE_MS;
+    this.oneShotReleaseGraceMs = deps.oneShotReleaseGraceMs ?? DEFAULT_ONE_SHOT_RELEASE_GRACE_MS;
     this.activityMarker = new SessionActivityMarker({
       now: () => this.now().getTime(),
       onError: (error) => { this.logger.info({ err: error }, "Could not update advisory session activity marker"); },
@@ -2026,7 +2031,13 @@ export class PiSessionService implements SessionRouteService {
     // enter this registry after reciprocal persisted provenance validation.
     this.announceCreatedSession(active, decision.cwd, input.parentSessionFile, this.subsessionLinkForActiveChild(active.runtime.session) !== undefined);
     this.subsessionSpawnPromptPending.add(active.runtime.session);
-    await this.prompt(created, input.prompt);
+    try {
+      await this.prompt(created, input.prompt);
+    } catch (error) {
+      // No spawn prompt reached the child; the next user message is a person's.
+      this.subsessionSpawnPromptPending.delete(active.runtime.session);
+      throw error;
+    }
     this.logger.info(
       { parentSessionId: input.parentSessionId, sessionId: created.id, cwd: decision.cwd, promptLength: input.prompt.length },
       "spawn_subsession started a tracked child session",
@@ -2400,7 +2411,7 @@ export class PiSessionService implements SessionRouteService {
     // A parent's resume prompt is agent-driven like the spawn prompt, not a
     // person taking the child over; the child stays eligible for idle release.
     this.subsessionSpawnPromptPending.add(child);
-    void this.beginPromptSubmission(child, text, undefined, [], true, false).catch(() => undefined);
+    void this.beginPromptSubmission(child, text, undefined, [], true, false).catch(() => { this.subsessionSpawnPromptPending.delete(child); });
     return { sessionId, cwd, status: "working" };
   }
 
@@ -2897,7 +2908,7 @@ export class PiSessionService implements SessionRouteService {
     if (now - idleSince < this.subsessionIdleReleaseMs) return;
     // Without a transcript on disk the child could not be reopened for inspection.
     if (!sessionFileExists(session.sessionFile)) return;
-    this.oneShotReleases.set(session, { sessionId: session.sessionId, armed: true, userMessages: 0 });
+    this.oneShotReleases.set(session, { sessionId: session.sessionId, armed: true, userMessages: 0, graceMs: 0 });
     this.scheduleOneShotRelease(session);
   }
 
@@ -5495,8 +5506,27 @@ export class PiSessionService implements SessionRouteService {
       }
       if (this.selfArchiveRequests.has(session) || this.archivingSessionIds.has(session.sessionId)) return;
       if (this.isSessionEntryMutationActive(session) || this.pendingSessionOpenPromises(session.sessionId).length > 0) return;
-      if (this.hasActiveWork(session) || this.pendingExtensionDialogStore.pendingDialogs(session.sessionId).length > 0) return;
-      if (this.workingSubsessionIds(session.sessionId).length > 0) return;
+      if (this.hasActiveWork(session) || this.pendingExtensionDialogStore.pendingDialogs(session.sessionId).length > 0
+        || this.workingSubsessionIds(session.sessionId).length > 0) {
+        // The grace period counts idle time only; it restarts at the next idle boundary.
+        delete release.graceUntil;
+        return;
+      }
+      // A caller of run() may connect to the session right after it returns, and
+      // a fast or failed initial turn settles within milliseconds. Stay hosted
+      // for a grace period, then recheck every guard before releasing.
+      const now = this.now().getTime();
+      release.graceUntil ??= now + (release.graceMs ?? this.oneShotReleaseGraceMs);
+      if (release.graceUntil > now) {
+        if (this.oneShotGraceTimers.has(session)) return;
+        this.oneShotGraceTimers.add(session);
+        const timer = setTimeout(() => {
+          this.oneShotGraceTimers.delete(session);
+          this.scheduleOneShotRelease(session);
+        }, release.graceUntil - now);
+        timer.unref();
+        return;
+      }
       this.oneShotReleases.delete(session);
       // Record the completion as unread before closeActive forgets the
       // runtime's activity latch; the durable unread entry outlives the runtime.
@@ -6628,6 +6658,8 @@ function transcriptBranchIncludesEntry(entries: readonly unknown[], entryId: str
 /** custom entry type used to persist parent -> child subsession links outside LLM context. */
 const SUBSESSION_LINK_CUSTOM_TYPE = "pi-web.subsession.link";
 
+/** Grace period a settled one-shot run stays hosted before its idle runtime is released. */
+const DEFAULT_ONE_SHOT_RELEASE_GRACE_MS = 60 * 1000;
 /** Grace period before a finished tracked subsession's idle runtime is released. */
 const DEFAULT_SUBSESSION_IDLE_RELEASE_MS = 10 * 60 * 1000;
 /** custom entry type used to mark a child as created by spawn_subsession. */
