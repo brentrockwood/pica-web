@@ -103,6 +103,8 @@ The initial message tells a dispatched agent its task and execution IDs, how to 
 
 The plugin does not pause, resume, cancel, supervise, or change the capabilities of dispatched conversations. Continue or manage them through ordinary PI WEB session controls.
 
+Once a dispatched conversation's initial turn has settled and it is idle, the session daemon releases its runtime, including any MCP servers started for it, the same way stopping a session does. The conversation stays in the session list with its unread result and reopens on demand. Release waits while the conversation still has queued work, an open extension dialog, or a working sub-session, and defers to an `archive_self` request.
+
 ## Archive routine results
 
 To keep routine executions out of your active session list, include archival conditions in the task's prompt. For example:

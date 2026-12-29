@@ -256,7 +256,12 @@ export interface PiWebHostPiSessionCreated {
 
 /** Host-owned conversation identity; initial completion never closes the session. */
 export interface PiWebHostPiSessionRun extends PiWebHostPiSessionCreated {
-  /** Initial submission outcome, including final provider errors; not later user turns. */
+  /**
+   * Initial submission outcome, including final provider errors; not later user turns.
+   * Once it settles and the conversation is idle, the host releases the
+   * session's runtime (and the MCP servers it started) as a user `stop` would:
+   * the transcript and its unread completion stay listed and reopen on demand.
+   */
   readonly completion: Promise<PiWebHostPiSessionRunCompletion>;
   /** Effective startup settings, when reported by the host. */
   readonly model?: string;
