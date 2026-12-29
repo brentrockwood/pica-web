@@ -2397,6 +2397,9 @@ export class PiSessionService implements SessionRouteService {
     this.assertTreeNavigationInactive(child, "resume a subsession");
     if (this.hasActiveWork(child)) throw new Error("Subsession is already working");
     const text = requirePromptText(prompt ?? "Continue your previous task from the current conversation and workspace state. Check any interrupted work before repeating it.");
+    // A parent's resume prompt is agent-driven like the spawn prompt, not a
+    // person taking the child over; the child stays eligible for idle release.
+    this.subsessionSpawnPromptPending.add(child);
     void this.beginPromptSubmission(child, text, undefined, [], true, false).catch(() => undefined);
     return { sessionId, cwd, status: "working" };
   }
