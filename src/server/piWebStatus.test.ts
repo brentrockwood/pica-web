@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { VERSION as PI_CODING_AGENT_VERSION } from "../piSdk.js";
-import { comparePackageVersions, getPiWebRuntime, getPiWebStatus, getPiWebVersionStatus, updateCommandFor } from "./piWebStatus.js";
+import { getPiWebRuntime, getPiWebStatus, getPiWebVersionStatus, updateCommandFor } from "./piWebStatus.js";
 import { SessionDaemonClient } from "../sessiond/sessionDaemonClient.js";
 import { piWebRuntimeIdentity } from "../shared/piWebRuntime.js";
 import type { PiWebRuntimeComponent } from "../shared/apiTypes.js";
@@ -53,10 +53,16 @@ describe("PI WEB status", () => {
     expect(unavailable.components.sessiond).not.toHaveProperty("runtime");
   });
 
-  it("compares semver-shaped CalVer versions", () => {
-    expect(comparePackageVersions("1.202605.9", "1.202605.8")).toBeGreaterThan(0);
-    expect(comparePackageVersions("1.202605.8", "1.202605.8")).toBe(0);
-    expect(comparePackageVersions("1.202605.7", "1.202605.8")).toBeLessThan(0);
+  it("recommends a Pi update only when the daemon's Pi is older than the supported minimum", async () => {
+    process.env["PI_WEB_SKIP_VERSION_CHECK"] = "1";
+    const statusWithPi = (piVersion: string) => getPiWebStatus(daemonWithRuntime({ ...runningSessiondRuntime(), piVersion }));
+
+    const older = (await statusWithPi("0.1.0")).messages.find((message) => message.id === "pi-unsupported");
+    expect(older).toMatchObject({ severity: "warning" });
+    expect(older?.body).toContain("0.1.0");
+    for (const piVersion of ["999.0.0", "not-a-version"]) {
+      expect((await statusWithPi(piVersion)).messages.some((message) => message.id === "pi-unsupported")).toBe(false);
+    }
   });
 
   it("returns installed and running version components without release metadata", async () => {
@@ -82,12 +88,13 @@ describe("PI WEB status", () => {
     expect(runtime.components.sessiond.piVersion).toBe("0.83.0");
   });
 
-  it("falls back to this process's Pi version when the daemon predates Pi version reporting", async () => {
+  it("leaves the daemon's Pi version unknown when the daemon predates Pi version reporting", async () => {
     const daemon = daemonWithRuntime(runningSessiondRuntime());
 
     const status = await getPiWebVersionStatus(daemon);
 
-    expect(status.components.sessiond.piVersion).toBe(PI_CODING_AGENT_VERSION);
+    expect(status.components.sessiond).not.toHaveProperty("piVersion");
+    expect(status.components.web.piVersion).toBe(PI_CODING_AGENT_VERSION);
   });
 
   it("detects session daemon package installs from the configured agent dir for runtime responses", async () => {
@@ -433,7 +440,9 @@ describe("PI WEB status", () => {
       expect(status.commands.restart).toBe("systemd-run --user --collect --unit=pi-web-restart -- systemctl --user restart pi-web-ui-dev.service pi-web-sessiond.service");
       expect(status.commands.restartWeb).toBe("systemd-run --user --collect --unit=pi-web-restart-web -- systemctl --user restart pi-web-ui-dev.service");
       expect(status.commands.restartSessiond).toBe("systemd-run --user --collect --unit=pi-web-restart-sessiond -- systemctl --user restart pi-web-sessiond.service");
-      expect(status.messages.find((message) => message.id === "sessiond-stale")?.command).toBe("systemd-run --user --collect --unit=pi-web-restart-sessiond -- systemctl --user restart pi-web-sessiond.service");
+      expect(status.messages.map((message) => message.id)).toContain("sessiond-stale");
+      // Notices never carry commands; actions come only from status.commands.
+      expect(status.messages.filter((message) => "command" in message)).toEqual([]);
     } finally {
       await Promise.all([
         rm(home, { recursive: true, force: true }),
@@ -468,6 +477,48 @@ describe("PI WEB status", () => {
         rm(binDir, { recursive: true, force: true }),
       ]);
     }
+  });
+
+  it("offers Pi's self-update to an npm-global install only while its Pi is too old", async () => {
+    process.env["PI_WEB_SKIP_VERSION_CHECK"] = "1";
+    disableDockerRuntimeEnv();
+    const home = await tempHome();
+    const binDir = await tempHome();
+    try {
+      process.env["HOME"] = home;
+      const npm = join(binDir, "npm");
+      const packageRoot = fileURLToPath(new URL("../../", import.meta.url));
+      await writeFile(npm, `#!/bin/sh\nprintf '%s\\n' ${shellQuote(packageRoot)}\n`);
+      await chmod(npm, 0o755);
+      process.env["PATH"] = `${binDir}:${process.env["PATH"] ?? ""}`;
+      const statusWithPi = (piVersion: string, piOnPath = true) => getPiWebStatus(
+        daemonWithRuntime({ ...runningSessiondRuntime(), piVersion }),
+        { hasCommand: (command) => Promise.resolve(piOnPath && command === "pi") },
+      );
+
+      const older = await statusWithPi("0.1.0");
+      expect(older.components.web.installation?.kind).toBe("npm-global");
+      expect(older.commands.updatePi).toBe("pi update");
+      expect((await statusWithPi("999.0.0")).commands).not.toHaveProperty("updatePi");
+      expect((await statusWithPi("0.1.0", false)).commands).not.toHaveProperty("updatePi");
+    } finally {
+      await Promise.all([
+        rm(home, { recursive: true, force: true }),
+        rm(binDir, { recursive: true, force: true }),
+      ]);
+    }
+  });
+
+  it("does not offer Pi's self-update to Docker installs, whose image provides Pi", async () => {
+    process.env["PI_WEB_SKIP_VERSION_CHECK"] = "1";
+    process.env["PI_WEB_DOCKER_RUNTIME"] = "1";
+    process.env["PI_WEB_DOCKER_MODE"] = "runtime";
+    process.env["PI_WEB_DOCKER_INSTALL_DIR"] = "/srv/pi-web-docker";
+
+    const status = await getPiWebStatus(daemonWithRuntime({ ...runningSessiondRuntime(), piVersion: "0.1.0" }), { hasCommand: () => Promise.resolve(true) });
+
+    expect(status.messages.map((message) => message.id)).toContain("pi-unsupported");
+    expect(status.commands).not.toHaveProperty("updatePi");
   });
 
   it("suggests Docker commands when running inside the Docker runtime", async () => {

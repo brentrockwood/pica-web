@@ -91,6 +91,40 @@ describe("createWorkspaceFiles", () => {
     expect(onInvalidate).toHaveBeenNthCalledWith(3, mutationInvalidation);
   });
 
+  it("deletes directories on the bound machine and publishes invalidation only on success", async () => {
+    const result = { path: "reports", existed: true };
+    const deleteWorkspaceDirectory = vi.fn<WorkspaceFilesApi["deleteWorkspaceDirectory"]>()
+      .mockRejectedValueOnce(new Error("Directory not empty"))
+      .mockResolvedValueOnce(result);
+    const onInvalidate = vi.fn();
+    const files = createWorkspaceFiles(fakeApi({ deleteWorkspaceDirectory }), workspace, "remote-1", hostOptions({ onInvalidate }));
+
+    await expect(files.deleteDirectory?.("reports")).rejects.toThrow("Directory not empty");
+    expect(deleteWorkspaceDirectory).toHaveBeenNthCalledWith(1, "p-1", "w-1", "reports", undefined, "remote-1");
+    expect(onInvalidate).not.toHaveBeenCalled();
+
+    await expect(files.deleteDirectory?.("reports", { recursive: true })).resolves.toBe(result);
+    expect(deleteWorkspaceDirectory).toHaveBeenNthCalledWith(2, "p-1", "w-1", "reports", { recursive: true }, "remote-1");
+    expect(onInvalidate).toHaveBeenCalledExactlyOnceWith(mutationInvalidation);
+  });
+
+  it("moves directories on the bound machine and publishes invalidation only on success", async () => {
+    const result = { fromPath: "reports", toPath: "archive/reports" };
+    const failure = new Error("Directory move failed");
+    const moveWorkspaceDirectory = vi.fn<WorkspaceFilesApi["moveWorkspaceDirectory"]>()
+      .mockRejectedValueOnce(failure)
+      .mockResolvedValueOnce(result);
+    const onInvalidate = vi.fn();
+    const files = createWorkspaceFiles(fakeApi({ moveWorkspaceDirectory }), workspace, "remote-1", hostOptions({ onInvalidate }));
+
+    await expect(files.moveDirectory?.(result.fromPath, result.toPath)).rejects.toBe(failure);
+    expect(onInvalidate).not.toHaveBeenCalled();
+
+    await expect(files.moveDirectory?.(result.fromPath, result.toPath)).resolves.toBe(result);
+    expect(moveWorkspaceDirectory).toHaveBeenLastCalledWith("p-1", "w-1", result.fromPath, result.toPath, "remote-1");
+    expect(onInvalidate).toHaveBeenCalledExactlyOnceWith(mutationInvalidation);
+  });
+
   it("does not publish invalidation when a mutation fails", async () => {
     const writeWorkspaceFile = vi.fn<WorkspaceFilesApi["writeWorkspaceFile"]>(() => Promise.reject(new Error("File exists: out.txt")));
     const onInvalidate = vi.fn();
@@ -158,6 +192,8 @@ function fakeApi(overrides: Partial<WorkspaceFilesApi> = {}): WorkspaceFilesApi 
     workspaceTree: vi.fn<WorkspaceFilesApi["workspaceTree"]>(unexpected("workspaceTree")),
     writeWorkspaceFile: vi.fn<WorkspaceFilesApi["writeWorkspaceFile"]>(unexpected("writeWorkspaceFile")),
     deleteWorkspaceFile: vi.fn<WorkspaceFilesApi["deleteWorkspaceFile"]>(unexpected("deleteWorkspaceFile")),
+    deleteWorkspaceDirectory: vi.fn<WorkspaceFilesApi["deleteWorkspaceDirectory"]>(unexpected("deleteWorkspaceDirectory")),
+    moveWorkspaceDirectory: vi.fn<WorkspaceFilesApi["moveWorkspaceDirectory"]>(unexpected("moveWorkspaceDirectory")),
     moveWorkspaceFile: vi.fn<WorkspaceFilesApi["moveWorkspaceFile"]>(unexpected("moveWorkspaceFile")),
     ...overrides,
   };

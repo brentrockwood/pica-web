@@ -175,7 +175,6 @@ describe("sessiond persisted server plugin recovery", () => {
       let workspaces;
       let piSessions;
       let sessionEvents;
-      let connection;
       let createdConnection;
       let run;
       const selection = ${JSON.stringify({ projectId, workspaceId })};
@@ -192,21 +191,17 @@ describe("sessiond persisted server plugin recovery", () => {
               const authority = await workspaces.resolve(selection);
               run = await piSessions.run({ ...selection, prompt: "Report the current workspace name." });
               await writeFile(${JSON.stringify(authorityMarker)}, JSON.stringify(authority));
-              connection = await sessionEvents.connect({ ...selection, sessionId: run.sessionId });
-              let echoed;
-              connection.on("fixture:echo", data => { echoed = data; });
-              connection.emit("fixture:echo", "connected");
               const created = await piSessions.create(selection);
               createdConnection = await sessionEvents.connect({ ...selection, sessionId: created.sessionId });
               let createdEcho;
               createdConnection.on("fixture:echo", data => { createdEcho = data; });
               createdConnection.emit("fixture:echo", "created and connected");
-              await writeFile(${JSON.stringify(runMarker)}, JSON.stringify({ sessionId: run.sessionId, echoed, createdId: created.sessionId, createdEcho }));
+              await writeFile(${JSON.stringify(runMarker)}, JSON.stringify({ sessionId: run.sessionId, createdId: created.sessionId, createdEcho }));
               await appendFile(${JSON.stringify(eventsPath)}, "consumer:start\\n");
               console.error("WORKSPACE_CONSUMER_STARTED");
             },
             async dispose() {
-              const result = { completion: await run.completion, connectionClosed: connection.signal.aborted, createdConnectionClosed: createdConnection.signal.aborted };
+              const result = { completion: await run.completion, createdConnectionClosed: createdConnection.signal.aborted };
               try {
                 await workspaces.resolve(selection);
                 result.workspaceError = "workspace authority remained active";
@@ -253,7 +248,6 @@ describe("sessiond persisted server plugin recovery", () => {
     const admittedRun = await readJsonObject(runMarker);
     expect(typeof admittedRun["sessionId"]).toBe("string");
     expect(admittedRun["sessionId"]).not.toBe("");
-    expect(admittedRun["echoed"]).toBe("connected");
     expect(typeof admittedRun["createdId"]).toBe("string");
     expect(admittedRun["createdId"]).not.toBe(admittedRun["sessionId"]);
     expect(admittedRun["createdEcho"]).toBe("created and connected");
@@ -266,7 +260,6 @@ describe("sessiond persisted server plugin recovery", () => {
 
     expect(exit).toEqual({ code: 0, signal: null });
     const disposed = await readJsonObject(disposedMarker);
-    expect(disposed["connectionClosed"]).toBe(true);
     expect(disposed["createdConnectionClosed"]).toBe(true);
     const completion = disposed["completion"];
     expect(["completed", "failed", "cancelled"])

@@ -168,6 +168,7 @@ strong { font-weight: 600; }
 .site-footer { padding-block: 36px; border-top: 1px solid var(--line); color: var(--muted); font-size: 0.85rem; }
 .footer-inner { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; }
 .footer-inner p { margin: 12px 0 0; }
+.site-footer p a { text-decoration: underline; text-underline-offset: 3px; }
 .footer-links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; }
 .footer-links > a { display: inline-flex; align-items: center; min-height: var(--compact-control-height); }
 .version-switcher { display: inline-flex; align-items: stretch; border: 1px solid var(--line); border-radius: var(--radius); font-size: 0.8rem; line-height: 1.2; }
@@ -203,6 +204,7 @@ strong { font-weight: 600; }
 .doc-content a:not(.button):not(.text-link) { text-decoration: underline; text-underline-offset: 3px; }
 .doc-content strong { color: var(--text); }
 .doc-content :is(.doc-actions, .form-actions) a { text-decoration: none; }
+.doc-diagram { display: block; height: auto; margin: var(--space-4) auto; }
 .config-reference .reference-layout { width: min(1440px, calc(100% - var(--space-8))); gap: var(--space-7); }
 .reference-content { padding-bottom: var(--space-7); }
 .config-reference [id], .reference-anchor { scroll-margin-top: 32px; }

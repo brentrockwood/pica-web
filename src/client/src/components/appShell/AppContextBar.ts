@@ -7,6 +7,7 @@ import { LitElement, css, html } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
 import type { Machine, Project, SessionInfo, Workspace } from "../../api";
 import { machineIconUrl } from "../../instanceIdentity";
+import { machineMessages } from "../../machineMessages";
 import { shortSessionId } from "../../sessionLabels";
 import { renderNavigationMenuIcon, renderSearchIcon } from "../tabIcons";
 import type { NavigationSection } from "../../appShell/navigationState";
@@ -28,6 +29,7 @@ export class AppContextBar extends LitElement {
   @property({ attribute: false }) refreshControl: unknown;
   @property({ attribute: false }) onOpenSection?: (section: NavigationSection) => void;
   @property({ attribute: false }) onSearchSessions?: () => void;
+  @property({ attribute: false }) onMachineDetails?: (machine: Machine) => void;
   @property({ attribute: false }) onShowActions?: () => void;
   @property({ attribute: false }) onShowNavigation?: () => void;
   @property({ type: Boolean }) hiddenActiveDestination = false;
@@ -69,9 +71,16 @@ export class AppContextBar extends LitElement {
               ${machineChoice ? html`
                 <button type="button" class=${machineChipClass} title=${machineContextTitle(machine)} aria-label=${m.t("machineSelection", { label: machineContextLabel(machine) })} @click=${() => { this.onOpenSection?.("machines"); }}>
                   ${this.renderMachineChipContent(machine)}
+                  <shortcut-hint action="app.navigation.focus-machines"></shortcut-hint>
+                </button>
+              ` : this.machines.length === 1 && machine !== undefined && this.onMachineDetails !== undefined ? html`
+                <button type="button" class=${machineChipClass} aria-haspopup="dialog"
+                  title=${machineMessages.t("detailsFor", { name: machine.name })}
+                  aria-label=${machineMessages.t("detailsFor", { name: machine.name })}
+                  @click=${() => { this.onMachineDetails?.(machine); }}>
+                  ${this.renderMachineChipContent(machine)}<span aria-hidden="true">⋯</span>
                 </button>
               ` : html`
-                <!-- No machine choice: the chip is the instance identity, not a control. -->
                 <span class="${machineChipClass} static" title=${machineContextTitle(machine)}>
                   ${this.renderMachineChipContent(machine)}
                 </span>
@@ -81,18 +90,21 @@ export class AppContextBar extends LitElement {
             <button type="button" class=${this.project === undefined ? "context-chip empty" : "context-chip"} title=${projectContextTitle(this.project)} aria-label=${m.t("projectSelection", { label: projectLabel })} @click=${() => { this.onOpenSection?.("projects"); }}>
               <span class="context-kind">${m.t("project")}</span>
               <span class="context-value">${projectLabel}</span>
+              <shortcut-hint action="app.navigation.focus-projects"></shortcut-hint>
             </button>
           </li>
           ${this.workspaceSelectionVisible ? html`<li class="context-item">
             <button type="button" class=${this.workspace === undefined ? "context-chip empty" : "context-chip"} title=${workspaceContextTitle(this.workspace)} aria-label=${m.t("workspaceSelection", { label: workspaceLabel })} @click=${() => { this.onOpenSection?.("workspaces"); }}>
               <span class="context-kind">${m.t("workspace")}</span>
               <span class="context-value">${workspaceLabel}</span>
+              <shortcut-hint action="app.navigation.focus-workspaces"></shortcut-hint>
             </button>
           </li>` : null}
           <li class="context-item">
             <button type="button" class=${this.session === undefined ? "context-chip empty" : "context-chip"} title=${sessionContextTitle(this.session)} aria-label=${m.t("sessionSelection", { label: sessionLabel })} @click=${() => { this.onOpenSection?.("sessions"); }}>
               <span class="context-kind">${m.t("session")}</span>
               <span class="context-value">${sessionLabel}</span>
+              <shortcut-hint action="app.navigation.focus-sessions"></shortcut-hint>
             </button>
           </li>
         </ol>
@@ -127,6 +139,7 @@ export class AppContextBar extends LitElement {
     if (this.onShowActions === undefined) return null;
     return html`
       <button type="button" class="context-action-button" title=${m.t("showActions")} aria-label=${m.t("showActions")} @click=${(event: MouseEvent) => { event.stopPropagation(); this.onShowActions?.(); }}>
+        <shortcut-hint action="core:actions.show"></shortcut-hint>
         <svg class="context-action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
           <path d="M13 2 4 14h7l-1 8 10-13h-7V2Z"></path>
         </svg>
@@ -192,6 +205,7 @@ export class AppContextBar extends LitElement {
     .context-actions { position: relative; flex: 0 0 auto; z-index: 3; display: flex; align-items: stretch; border-inline-start: 1px solid var(--pi-border-muted); background: var(--pi-bg); }
     .context-action-button { box-sizing: border-box; width: 44px; min-height: 44px; flex: 0 0 auto; display: grid; place-items: center; border: 0; border-radius: 0; background: transparent; color: var(--pi-text); padding: 0; line-height: 1; }
     .context-actions > * + * { border-inline-start: 1px solid var(--pi-border-muted); }
+    button:has(> shortcut-hint) { position: relative; }
     .context-action-button.selected { background: var(--pi-selection-bg); }
     .context-action-button:hover { background: var(--pi-surface-hover); }
     .context-action-button:focus-visible, button.context-chip:focus-visible { outline: 2px solid var(--pi-accent); outline-offset: -2px; }

@@ -12,7 +12,10 @@ export const scrollBoundaryShadow = css`0 8px 18px -8px var(--pi-shadow-soft)`;
 export const appStyles = css`
   @layer pi-web-base {
   /* Mobile browsers already subtract browser controls from 100dvh; reserve bottom safe area only in standalone PWA modes. */
-  :host { --pi-app-safe-area-bottom: 0px; position: fixed; top: 0; right: 0; left: 0; display: block; height: 100dvh; box-sizing: border-box; overflow: hidden; padding: env(safe-area-inset-top) env(safe-area-inset-right) var(--pi-app-safe-area-bottom) env(safe-area-inset-left); color: var(--pi-text); background: var(--pi-bg); font: 14px var(--pi-font, system-ui, sans-serif); }
+  :host { --pi-app-safe-area-bottom: 0px; position: fixed; top: 0; right: 0; left: 0; display: block; height: 100dvh; box-sizing: border-box; overflow: hidden; padding: env(safe-area-inset-top) env(safe-area-inset-right) var(--pi-app-bottom-inset) env(safe-area-inset-left); color: var(--pi-text); background: var(--pi-bg); font: 14px var(--pi-font, system-ui, sans-serif); }
+  /* A learned iPad Shortcuts-bar height stays reserved so the bar never covers or moves the shell. */
+  :host { --pi-app-bottom-inset: max(var(--pi-app-safe-area-bottom), var(--pi-app-shortcuts-bar-reserve, 0px)); }
+  .shortcuts-bar-reserve { position: absolute; right: 0; bottom: 0; left: 0; height: var(--pi-app-bottom-inset); }
   :host([pwa-display-mode]) { --pi-app-safe-area-bottom: env(safe-area-inset-bottom); }
   @media (display-mode: standalone), (display-mode: fullscreen), (display-mode: minimal-ui) {
     :host { --pi-app-safe-area-bottom: env(safe-area-inset-bottom); }
@@ -125,6 +128,8 @@ export const workspacePanelStyles = css`
   .workspace-header-scroll-frame::after { right: 0; background: linear-gradient(270deg, color-mix(in srgb, var(--pi-shadow-strong) 55%, transparent) 0%, transparent 100%); }
   .workspace-header-scroll-frame.can-scroll-left::before, .workspace-header-scroll-frame.can-scroll-right::after { opacity: 1; }
   .workspace-header-strip { flex: 1 1 auto; display: flex; justify-content: space-between; align-items: stretch; gap: 0; min-width: 0; padding: 0; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: thin; }
+  /* .ui-tabs is content-sized here, so it does not overflow, but it is still a scroll container. Chrome treats that overscroll-behavior boundary as the end of the gesture and the trackpad bounces instead of scrolling this strip. Safari still chains the gesture. */
+  .workspace-header-strip > .ui-tabs { overflow: visible; overscroll-behavior: auto; }
   .tabs button.icon-tab { min-width: 44px; }
   .tab-icon { flex: 0 0 auto; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
   .tab-custom-icon { flex: 0 0 auto; width: 16px; height: 16px; display: inline-grid; place-items: center; color: currentColor; pointer-events: none; }
@@ -176,9 +181,11 @@ export const listStyles = css`
   .action-name { display: -webkit-box; max-height: 2.5em; overflow: hidden; overflow-wrap: anywhere; line-height: 1.25; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   .action-row:not(.selected):hover .action-main { background: var(--pi-surface-hover); }
   .workspace-row .action-main { border-radius: 8px 0 0 8px; }
-  .workspace-primary { min-width: 0; display: flex; align-items: baseline; gap: 6px; }
+  .workspace-primary { min-width: 0; display: flex; align-items: baseline; }
   .workspace-primary-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .workspace-status { flex: 0 0 auto; color: var(--pi-warning); font-size: 12px; }
+  .workspace-status:not(:empty) { margin-inline-start: 6px; }
+  .workspace-status--failed { color: var(--pi-danger); }
   .workspace-secondary { margin-top: 3px; }
   .tree-marker { color: var(--pi-dim); margin-right: 5px; }
   .badge { display: inline-block; margin-left: 5px; border: 1px solid var(--pi-border); border-radius: 999px; color: var(--pi-muted); padding: 0 5px; font-size: 11px; font-weight: 400; }
@@ -208,8 +215,9 @@ export const listStyles = css`
 export const statusBarStyles = css`
   @layer pi-web-base {
   /* Only this non-interactive footer consumes the shell's reserved bottom inset. */
-  :host { display: block; margin-block-end: calc(0px - var(--pi-app-safe-area-bottom, 0px)); color: var(--pi-muted); font: 12px var(--pi-font, system-ui, sans-serif); }
-  .bar { box-sizing: border-box; display: flex; justify-content: flex-end; gap: 12px; align-items: center; min-width: 0; min-height: max(32px, var(--pi-app-safe-area-bottom, 0px)); padding: 7px 12px; border-top: 1px solid var(--pi-border); background: var(--pi-bg); white-space: nowrap; overflow: hidden; }
+  /* Its text stays above a reserved Shortcuts-bar strip; only its background fills that strip. */
+  :host { display: block; margin-block-end: calc(0px - var(--pi-app-bottom-inset, var(--pi-app-safe-area-bottom, 0px))); color: var(--pi-muted); font: 12px var(--pi-font, system-ui, sans-serif); }
+  .bar { box-sizing: border-box; display: flex; justify-content: flex-end; gap: 12px; align-items: center; min-width: 0; min-height: max(32px, var(--pi-app-safe-area-bottom, 0px)); padding: 7px 12px calc(7px + var(--pi-app-shortcuts-bar-reserve, 0px)); border-top: 1px solid var(--pi-border); background: var(--pi-bg); white-space: nowrap; overflow: hidden; }
   span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .activity { display: inline-flex; align-items: center; gap: 6px; color: var(--pi-muted); }
   .activity.active { color: var(--pi-success); }
@@ -244,10 +252,30 @@ export const promptEditorLayoutStyles = css`
   footer { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; padding: 0; border-top: 1px solid var(--pi-border); }
   footer.shell-mode { border-top-color: var(--pi-success); background: var(--pi-success-bg); }
   .editor-wrap, .editor-input { position: relative; min-width: 0; }
-  .actions { justify-content: flex-end; flex-wrap: nowrap; white-space: nowrap; border-top: 1px solid var(--pi-border-muted); }
+  .actions { container-type: inline-size; justify-content: flex-end; flex-wrap: nowrap; white-space: nowrap; border-top: 1px solid var(--pi-border-muted); }
   .compact-status { display: flex; min-width: 0; align-items: stretch; flex: 1 1 0; }
   .compact-status > .ui-toolbar-group { flex: 0 1 auto; }
-  .select-model { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: start; }
+  .composer-model-controls { flex: 0 0 auto; max-width: calc(100% - 5.5rem); overflow-x: auto; }
+  /* A plugin can set its own display mode; hidden still removes the control from the toolbar. */
+  .composer-model-controls > [hidden] { display: none !important; }
+  .composer-model-controls:not(:has(> :not([hidden]))) { display: none; }
+  /* Wrap only when the controls themselves cannot share the row. */
+  .actions:has(.composer-model-controls > :not([hidden])) { flex-wrap: wrap; }
+  .compact-status:has(.composer-model-controls > :not([hidden])) { flex-basis: min-content; }
+  /* Clip from the left, but keep the identifier itself in its original reading order. */
+  .select-model { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; }
+  @container (max-width: 440px) {
+    .select-model { max-inline-size: 10rem; padding-block: 4px; line-height: 15px; }
+    /* Leave room for effort, one compact contribution, and up to three submission controls.
+       Wider contributions may still wrap rather than clip the actions. */
+    .ui-composer-settings:has(.composer-model-controls > :not([hidden])) .select-model {
+      max-inline-size: clamp(var(--ui-control-size), 100cqi - 5 * var(--ui-control-size) - 2px, 10rem);
+    }
+    .select-model :is(.model-provider, .model-id) { display: block; overflow: hidden; text-overflow: ellipsis; }
+    .select-model .model-provider { direction: ltr; color: var(--pi-muted); font-size: 10px; line-height: 13px; }
+    .select-model .model-id { direction: rtl; }
+    .select-model .model-separator { display: none; }
+  }
   .icon-button { flex: 0 0 auto; display: inline-grid; place-items: center; }
   .icon-button .prompt-action-icon, .icon-button .prompt-thinking-gauge { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
   .icon-button .prompt-action-icon-filled { fill: currentColor; stroke: none; }

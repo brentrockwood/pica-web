@@ -108,6 +108,8 @@
             <a href="#worktree-list-out-of-date">A worktree I created is missing</a>
             <a href="#navigation-order">How do I arrange navigation lists?</a>
             <a href="#session-links">How do I link to a session?</a>
+            <a href="#one-session-one-place">Can I use a session in Pi and PI WEB at once?</a>
+            <a href="#duplicate-session-ids">Archiving reports more than one transcript</a>
             <a href="#session-notices">Where are persistent session warnings?</a>
             <a href="#chat-images">How do chat images load?</a>
             <a href="#chat-updates">Chat updates stopped</a>
@@ -125,7 +127,7 @@
                 a supported per-user service manager when one is available.
               </p>
               <ul>
-                <li><strong>User-service install:</strong> use <code>npm install -g @jmfederico/pi-web --allow-scripts=node-pty</code> and <code>pi-web install</code>.</li>
+                <li><strong>User-service install:</strong> follow the <a href="install#user-services">locked install and service setup</a>.</li>
                 <li><strong>WSL:</strong> if your distro has systemd enabled, the installer may work; otherwise use the manual run path.</li>
                 <li><strong>Native Windows:</strong> outside WSL is not the recommended path today.</li>
               </ul>
@@ -200,7 +202,7 @@
             <article id="node-pty-native-module" class="faq-item">
               <h2><code>pi-web-sessiond</code> cannot load <code>pty.node</code></h2>
               <p>
-                npm 12 blocks dependency installation scripts unless they are explicitly approved. If PI WEB was installed
+                For global npm installs, npm 12 blocks dependency installation scripts unless they are explicitly approved. If PI WEB was installed
                 without approving <code>node-pty</code>, its required native module can be missing even though npm reported a
                 successful installation.
               </p>
@@ -221,7 +223,7 @@
             <article id="systemd-not-found" class="faq-item">
               <h2>User service manager is unavailable</h2>
               <p>
-                The automatic installer needs a supported per-user service manager. On WSL without systemd, containers
+                The <code>pi-web install</code> command needs a supported per-user service manager. On WSL without systemd, containers
                 without a user service manager, or minimal environments, run the two processes manually:
               </p>
               <div class="code-card">
@@ -312,8 +314,9 @@
               <p>
                 Yes. Put trusted plugin packages in <code>~/.pi-web/plugins/&lt;plugin-id&gt;/</code>, or symlink a
                 development folder there. If <code>PI_WEB_DATA_DIR</code> is set, use
-                <code>$PI_WEB_DATA_DIR/plugins</code> instead. Browser-only edits need a tab reload. A server-backed edit
-                requires a session-daemon restart followed by the reload, which can interrupt active sessions.
+                <code>$PI_WEB_DATA_DIR/plugins</code> instead. Rebuild and reload the tab to try UI changes. For local
+                plugins, the new UI can use the running backend even while a backend update is pending. Applying
+                that update requires a session-daemon restart, which can interrupt active sessions and terminals.
               </p>
               <p>
                 See <a href="plugins#install-and-manage">installing and managing plugins</a> for setup and restart steps.
@@ -374,6 +377,30 @@
                 full session link. It checks this machine first, then connected machines; add
                 <code>&amp;machine=&lt;machine ID&gt;</code> to check only one. Only sessions you could open from a
                 workspace's session list are found; for others, the link reports that the session was not found.
+              </p>
+            </article>
+
+            <article id="one-session-one-place" class="faq-item">
+              <h2>Can I use a session in Pi and PI WEB at the same time?</h2>
+              <p>
+                Use each session in one place at a time. PI WEB and Pi share the same session files, and PI WEB shows
+                messages that another Pi process adds to an idle session. When two programs write to the same session,
+                messages can be lost or split into a separate file.
+              </p>
+              <p>
+                Close a session in other Pi or PI WEB instances before archiving, restoring, or detaching it in PI WEB.
+                PI WEB warns when another PI WEB instance was recently active in a session; it does not detect Pi
+                running in a terminal.
+              </p>
+            </article>
+
+            <article id="duplicate-session-ids" class="faq-item">
+              <h2>Archiving reports more than one transcript for a session ID</h2>
+              <p>
+                Each session file must have its own session ID. A copy made outside Pi and PI WEB keeps the original
+                ID, for example a manual backup in the sessions folder, a sync conflict copy, or a restored backup kept
+                next to the original. PI WEB does not choose between copies: archiving stops, names the files, and
+                changes nothing. Move the extra copy out of the sessions folder, then try again.
               </p>
             </article>
 

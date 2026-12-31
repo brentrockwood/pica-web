@@ -1,8 +1,9 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { piWebDataDir } from "../../config.js";
 import { randomUUID } from "node:crypto";
-import type { Project } from "../types.js";
+import type { Project, ProjectSettingsUpdate } from "../../shared/apiTypes.js";
+import { requireWorktreeFolder } from "../../shared/worktreeFolder.js";
 
 interface ProjectFile {
   projects: Project[];
@@ -24,11 +25,18 @@ function parseProject(value: unknown): Project {
   const path = value["path"];
   const createdAt = value["createdAt"];
   if (typeof id !== "string" || typeof name !== "string" || typeof path !== "string" || typeof createdAt !== "string") throw new Error("Invalid project");
-  return { id, name, path, createdAt };
+  const worktreeFolder = value["worktreeFolder"];
+  return { id, name, path, createdAt, ...(worktreeFolder === undefined ? {} : { worktreeFolder: requireWorktreeFolder(worktreeFolder, "Project worktree folder") }) };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
+}
+
+function projectName(requested: string | undefined, path: string): string {
+  const trimmed = requested?.trim();
+  if (trimmed !== undefined && trimmed !== "") return trimmed;
+  return basename(path) || path;
 }
 
 export function defaultProjectStorePath(env: NodeJS.ProcessEnv = process.env, cwd = process.cwd()): string {
@@ -54,11 +62,9 @@ export class ProjectStore {
     const existing = data.projects.find((p) => p.path === path);
     if (existing) return existing;
 
-    const trimmedName = input.name?.trim();
-    const leafName = path.split("/").filter((part) => part !== "").at(-1);
     const project: Project = {
       id: randomUUID(),
-      name: trimmedName !== undefined && trimmedName !== "" ? trimmedName : leafName ?? path,
+      name: projectName(input.name, path),
       path,
       createdAt: new Date().toISOString(),
     };
@@ -69,6 +75,18 @@ export class ProjectStore {
 
   async get(id: string): Promise<Project | undefined> {
     return (await this.list()).find((p) => p.id === id);
+  }
+
+  /** Changes settings only; a blank display name restores the folder name. */
+  async updateSettings(id: string, { set, unset }: ProjectSettingsUpdate): Promise<Project | undefined> {
+    const data = await this.read();
+    const project = data.projects.find((p) => p.id === id);
+    if (project === undefined) return undefined;
+    if (set?.name !== undefined) project.name = projectName(set.name, project.path);
+    if (set?.worktreeFolder !== undefined) project.worktreeFolder = requireWorktreeFolder(set.worktreeFolder, "Project worktree folder");
+    if (unset?.includes("/worktreeFolder") === true) delete project.worktreeFolder;
+    await this.write(data);
+    return project;
   }
 
   async remove(id: string): Promise<boolean> {

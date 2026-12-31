@@ -17,8 +17,9 @@ Usage: docker/install.sh [options]
 
 Install or update the local-build PI WEB Docker runtime. The installer refreshes
 Docker assets in the install directory, writes host-specific .env values,
-rebuilds the image without using cache, and recreates the split sessiond/web
-services without deleting persistent data.
+rebuilds the image, and recreates the split sessiond/web services without
+deleting persistent data. Rebuilds pull newer base images and always reinstall
+the PI WEB npm package; other layers are reused until their inputs change.
 
 Options:
   --install-dir DIR       Install directory (default: $XDG_DATA_HOME/pi-web-docker
@@ -441,7 +442,6 @@ pi_web_git_version=$(value_from_env_or_existing_or_default PI_WEB_GIT_VERSION ""
 pi_web_image=$(value_from_env_or_existing_or_default PI_WEB_IMAGE pi-web:local)
 compose_project_name=$(value_from_env_or_existing_or_default COMPOSE_PROJECT_NAME pi-web)
 hostexec_image=$(value_from_env_or_existing_or_default HOSTEXEC_IMAGE alpine:3.22)
-pi_web_max_upload_bytes=$(value_from_env_or_existing_or_default PI_WEB_MAX_UPLOAD_BYTES 67108864)
 pi_web_extra_host_paths=$(value_from_env_or_existing_or_default PI_WEB_DOCKER_EXTRA_HOST_PATHS "")
 
 require_non_empty PI_WEB_UID "$pi_web_uid"
@@ -463,7 +463,6 @@ require_non_empty PI_WEB_MISE_VERSION "$pi_web_mise_version"
 require_non_empty PI_WEB_IMAGE "$pi_web_image"
 require_non_empty COMPOSE_PROJECT_NAME "$compose_project_name"
 require_non_empty HOSTEXEC_IMAGE "$hostexec_image"
-require_non_empty PI_WEB_MAX_UPLOAD_BYTES "$pi_web_max_upload_bytes"
 
 pi_web_extra_apt_packages_env=$(dotenv_quote "$pi_web_extra_apt_packages")
 pi_web_extra_host_paths_env=$(dotenv_quote "$pi_web_extra_host_paths")
@@ -513,11 +512,10 @@ PI_WEB_DOCKER_CLI_VERSION=$pi_web_docker_cli_version
 PI_WEB_MISE_VERSION=$pi_web_mise_version
 PI_WEB_GIT_VERSION=$pi_web_git_version
 
-# Runtime image names, Compose project, and limits.
+# Runtime image names and Compose project.
 PI_WEB_IMAGE=$pi_web_image
 COMPOSE_PROJECT_NAME=$compose_project_name
 HOSTEXEC_IMAGE=$hostexec_image
-PI_WEB_MAX_UPLOAD_BYTES=$pi_web_max_upload_bytes
 EOF
 mv "$temp_env" "$env_file"
 
@@ -562,10 +560,10 @@ log "WARNING: updating recreates the PI WEB Docker session daemon."
 log "Active Pi agent runtimes inside this Docker install can stop; update while sessions are idle."
 log "Persistent data under $data_dir is kept. The installer does not run 'docker compose down -v'."
 log ""
-log "Building $pi_web_image with --pull --no-cache (CACHE_BUST=$cache_bust) ..."
+log "Building $pi_web_image with --pull (CACHE_BUST=$cache_bust) ..."
 (
   cd "$install_dir"
-  CACHE_BUST=$cache_bust run_runtime_compose build --pull --no-cache
+  CACHE_BUST=$cache_bust run_runtime_compose build --pull
 )
 
 log "Recreating split PI WEB Docker services ..."

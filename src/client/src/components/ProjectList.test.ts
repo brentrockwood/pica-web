@@ -233,6 +233,25 @@ describe("project move actions", () => {
     expect(list.projects.map((item) => item.id)).toEqual(["z", "a"]);
     expect(list.shadowRoot?.querySelector(".action-menu-panel")).not.toBeNull();
   });
+
+  it("opens project settings only when the parent handles it, without selecting the project", async () => {
+    const target = project("target");
+    const list = await mountProjectList([target], undefined);
+    list.onSelect = vi.fn();
+    openMenu(list, "target");
+    await list.updateComplete;
+    expect(list.shadowRoot?.querySelector("[data-project-settings]")).toBeNull();
+
+    const onProjectSettings = vi.fn();
+    list.onProjectSettings = onProjectSettings;
+    await list.updateComplete;
+    list.shadowRoot?.querySelector<HTMLButtonElement>("[data-project-settings]")?.click();
+    await list.updateComplete;
+
+    expect(onProjectSettings).toHaveBeenCalledExactlyOnceWith(target);
+    expect(list.onSelect).not.toHaveBeenCalled();
+    expect(list.shadowRoot?.querySelector(".action-menu-panel")).toBeNull();
+  });
 });
 
 function openMenu(list: ProjectList, name: string): void {

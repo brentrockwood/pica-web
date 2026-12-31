@@ -38,7 +38,8 @@ export class ListActivityController implements ReactiveController {
   private readonly focusIn = () => { this.focused = true; };
   private readonly focusOut = () => {
     queueMicrotask(() => {
-      this.focused = this.host.matches(":focus-within") || this.host.shadowRoot?.activeElement != null;
+      if (!this.host.isConnected) return;
+      this.focused = this.host.matches(":focus-within");
       this.host.requestUpdate();
     });
   };

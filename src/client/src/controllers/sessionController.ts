@@ -246,6 +246,7 @@ export class SessionController {
     else if (event.type === "activity.update") this.queueActivityUpdate(event.activity);
     else if (event.type === "session.created") this.applyCreatedSession(event.session);
     else if (event.type === "session.name") this.applySessionName(event.sessionId, event.name);
+    else if (event.type === "session.metadata") this.applySessionMetadata(event.sessionId, event.metadata);
     else if (event.type === "models.changed") this.onModelScopeChanged?.(event.revision);
     else if (event.type === "session.startup") this.queueStartupProgress(event);
   }
@@ -320,8 +321,17 @@ export class SessionController {
   }
 
   async startSession(options?: { updateUrl?: boolean | undefined }) {
+    await this.beginSessionStart(options)?.completion;
+  }
+
+  /**
+   * Select a temporary session immediately and start its backend creation.
+   * Returns the selected temporary identity so callers can target UI that
+   * belongs to it; `completion` settles when the backend start is reconciled.
+   */
+  beginSessionStart(options?: { updateUrl?: boolean | undefined }): { machineId: string; sessionId: string; completion: Promise<void> } | undefined {
     const workspace = this.getState().selectedWorkspace;
-    if (!workspace) return;
+    if (!workspace) return undefined;
     const machineId = selectedMachineId(this.getState());
     const pendingUrlPublished = options?.updateUrl !== false;
     const pending = this.createPendingSessionStart(workspace, machineId, this.navigationSelection(), pendingUrlPublished);
@@ -333,11 +343,15 @@ export class SessionController {
     // publication is part of this operation's setup. The URL guard authorizes
     // published-token handoffs; freshness also protects unpublished starts.
     pending.navigation = this.beginNavigationOperation?.(PENDING_SESSION_START_SCOPE);
+    return { machineId, sessionId: pending.tempId, completion: this.completePendingSessionStart(pending.tempId, workspace.path, machineId) };
+  }
+
+  private async completePendingSessionStart(tempId: string, cwd: string, machineId: string): Promise<void> {
     try {
-      const session = await this.api.startSession(workspace.path, machineId, pending.tempId);
-      await this.resolvePendingSessionStart(pending.tempId, session);
+      const session = await this.api.startSession(cwd, machineId, tempId);
+      await this.resolvePendingSessionStart(tempId, session);
     } catch (error) {
-      this.failPendingSessionStart(pending.tempId, error);
+      this.failPendingSessionStart(tempId, error);
     }
   }
 
@@ -1212,6 +1226,13 @@ export class SessionController {
     } catch (error) {
       this.reportSessionError(session, machineId, error, errorOwner);
     }
+  }
+
+  async renameSession(session: SessionRef, name: string, machineId: string): Promise<void> {
+    await this.api.setSessionName(session, name, machineId);
+    // Live events update connected clients; refresh the listing in case we missed
+    // the event. A failed refresh must not make a successful save look like it failed.
+    if (selectedMachineId(this.getState()) === machineId) void this.refreshCurrentWorkspaceSessions(machineId);
   }
 
   async detachParent(session = this.getState().selectedSession) {
@@ -2373,6 +2394,17 @@ export class SessionController {
       sessions: this.getState().sessions.map(rename),
       selectedSession: selectedSession === undefined ? undefined : rename(selectedSession),
     });
+  }
+
+  private applySessionMetadata(sessionId: string, metadata: NonNullable<SessionInfo["metadata"]>): void {
+    const { sessions, selectedSession } = this.getState();
+    const update = (session: SessionInfo): SessionInfo => session.id === sessionId ? { ...session, metadata } : session;
+    const suppressed = this.suppressedCreatedSessions.get(sessionId);
+    if (suppressed?.machineId === selectedMachineId(this.getState())) {
+      this.suppressedCreatedSessions.set(sessionId, { ...suppressed, session: update(suppressed.session) });
+    }
+    if (selectedSession?.id !== sessionId && !sessions.some((session) => session.id === sessionId)) return;
+    this.setState({ sessions: sessions.map(update), selectedSession: selectedSession === undefined ? undefined : update(selectedSession) });
   }
 
   private applyEvent(event: SessionUiEvent) {

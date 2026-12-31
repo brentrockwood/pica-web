@@ -112,28 +112,35 @@ export class AskUserCard extends LitElement {
 
   override render(): TemplateResult | null {
     if (this.outcome !== undefined) return this.renderRecord(this.outcome);
-    if (this.ask !== undefined) return this.open && this.onSubmit !== undefined
-      ? this.renderOpenAsk(this.ask) : this.renderClosedAsk(this.ask);
+    if (this.ask !== undefined) return this.renderRequest(this.ask);
     return null;
   }
 
-  private renderOpenAsk(ask: AskUserRequest): TemplateResult {
-    const count = answeredCount(ask.questions, this.answers);
+  private renderRequest(ask: AskUserRequest): TemplateResult {
+    const open = this.open && this.onSubmit !== undefined;
     return html`
-      <article class="ui-transcript-surface card open-card" aria-labelledby="ask-user-heading">
+      <article class="ui-transcript-surface card" aria-labelledby="ask-user-heading">
         <header class="ui-transcript-card-header card-header">
           <h2 id="ask-user-heading">${askUserMessages.t("questions")}</h2>
           <span class="ui-transcript-card-status header-status" role="status" aria-live="polite" aria-atomic="true">
-            ${askUserMessages.t("progress", { answered: count, total: ask.questions.length })}
+            ${open
+              ? askUserMessages.t("progress", { answered: answeredCount(ask.questions, this.answers), total: ask.questions.length })
+              : askUserMessages.t("closed", { total: ask.questions.length })}
           </span>
         </header>
-        <form class="ask-form" @submit=${(event: SubmitEvent) => { this.handleSubmit(event, ask); }}>
-          <div class="questions">
-            ${ask.questions.map((question, index) => this.renderQuestion(ask, question, index))}
-          </div>
-          ${this.onActionsChange === undefined ? this.renderActions(ask) : null}
-        </form>
+        ${open ? this.renderForm(ask) : this.renderClosedQuestions(ask)}
       </article>
+    `;
+  }
+
+  private renderForm(ask: AskUserRequest): TemplateResult {
+    return html`
+      <form class="ask-form" @submit=${(event: SubmitEvent) => { this.handleSubmit(event, ask); }}>
+        <div class="questions">
+          ${ask.questions.map((question, index) => this.renderQuestion(ask, question, index))}
+        </div>
+        ${this.onActionsChange === undefined ? this.renderActions(ask) : null}
+      </form>
     `;
   }
 
@@ -254,10 +261,10 @@ export class AskUserCard extends LitElement {
     `;
   }
 
-  private renderClosedAsk(ask: AskUserRequest): TemplateResult {
+  private renderClosedQuestions(ask: AskUserRequest): TemplateResult {
     return html`
-      <details class="ui-transcript-surface card closed-card">
-        <summary class="ui-transcript-disclosure ui-transcript-card-header card-header"><h2>${askUserMessages.t("questions")}</h2><span class="ui-transcript-card-status header-status">${askUserMessages.t("closed", { total: ask.questions.length })}</span></summary>
+      <details>
+        <summary class="ui-transcript-disclosure">${askUserMessages.t("originalQuestions")}</summary>
         ${this.outcomes.map((outcome) => html`<p class="record-summary">${askUserOutcomeSummary(outcome)}</p>`)}
         <div class="record-questions">
           ${ask.questions.map((question, index) => html`
@@ -607,7 +614,6 @@ export class AskUserCard extends LitElement {
     .card-header { flex-wrap: wrap; }
     .card-header h2, .header-status { overflow-wrap: anywhere; min-width: 0; }
     legend > span:last-child, .option-label, .record-question h3 > span:last-child { overflow-wrap: anywhere; }
-    .closed-card > summary { cursor: pointer; position: static; }
     .offered-options { display: grid; gap: 5px; margin: 0 0 12px; padding-inline-start: 22px; color: var(--pi-muted); }
     .offered-options .option-detail { margin: 2px 0 0; }
     .record-summary { margin: 0; color: var(--pi-muted); padding: 12px 16px; font-size: 12px; }

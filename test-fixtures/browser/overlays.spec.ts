@@ -3,7 +3,6 @@ import type { ChatView } from "../../src/client/src/components/ChatView";
 
 async function typeComposerText(input: Locator, text: string): Promise<void> {
   // Exercise CodeMirror through keyboard input, not contenteditable DOM filling.
-  // WebKit can finish fill() without inserting text into this shadow-root editor.
   await input.press("ControlOrMeta+A");
   await input.press("Backspace");
   await input.pressSequentially(text);
@@ -25,13 +24,15 @@ test("completions escape layout clipping, preserve editor focus, and disappear o
     await input.press("Escape");
     await expect(page.locator("autocomplete-menu [popover]:popover-open")).toHaveCount(0);
   }
-  await typeComposerText(input, "/");
-  const pick = page.locator("autocomplete-menu button");
-  await expect(pick).toBeVisible();
-  if (test.info().project.name === "touch") await pick.tap();
-  else await pick.click();
-  await expect(input).toHaveText("/tree");
-  await expect(input).toBeFocused();
+  for (const [query, result] of [["/", "/tree"], ["@read", "@README.md"]] as const) {
+    await typeComposerText(input, query);
+    const pick = page.locator("autocomplete-menu button");
+    await expect(pick).toBeVisible();
+    if (test.info().project.name === "touch") await pick.tap();
+    else await pick.click();
+    await expect(input).toHaveText(result);
+    await expect(input).toBeFocused();
+  }
   await typeComposerText(input, "/");
   await expect(page.locator("autocomplete-menu button")).toBeVisible();
   await page.getByRole("button", { name: "Switch session", exact: true }).click();
@@ -229,23 +230,27 @@ test("chat tables wrap prose and long tokens within the available width", async 
       if (!(element instanceof HTMLElement)) throw new Error("Missing conversation element");
       element.style.width = `${String(width)}px`;
     }, width);
-    const geometry = await table.evaluate((element) => {
-      const wrapper = element.parentElement;
-      const cells = [...element.querySelectorAll("th, td")];
-      const [status, description] = cells;
-      if (!wrapper || !status || !description) throw new Error("Missing table cells or wrapper");
-      return {
-        width: element.getBoundingClientRect().width,
-        available: wrapper.clientWidth,
-        overflow: wrapper.scrollWidth - wrapper.clientWidth,
-        cellOverflow: cells.some((cell) => cell.scrollWidth > cell.clientWidth + 1),
-        statusWidth: status.getBoundingClientRect().width,
-        descriptionWidth: description.getBoundingClientRect().width,
-      };
-    });
-    expect(geometry.width).toBeLessThanOrEqual(geometry.available + 1);
-    expect(geometry.overflow).toBeLessThanOrEqual(1);
-    expect(geometry.cellOverflow).toBe(false);
-    expect(geometry.descriptionWidth).toBeGreaterThan(geometry.statusWidth);
+    // Resizing can briefly leave both header cells at zero width.
+    await expect(async () => {
+      const geometry = await table.evaluate((element) => {
+        const wrapper = element.parentElement;
+        const cells = [...element.querySelectorAll("th, td")];
+        const [status, description] = cells;
+        if (!wrapper || !status || !description) throw new Error("Missing table cells or wrapper");
+        return {
+          width: element.getBoundingClientRect().width,
+          available: wrapper.clientWidth,
+          overflow: wrapper.scrollWidth - wrapper.clientWidth,
+          cellOverflow: cells.some((cell) => cell.scrollWidth > cell.clientWidth + 1),
+          statusWidth: status.getBoundingClientRect().width,
+          descriptionWidth: description.getBoundingClientRect().width,
+        };
+      });
+      expect(geometry.width).toBeLessThanOrEqual(geometry.available + 1);
+      expect(geometry.overflow).toBeLessThanOrEqual(1);
+      expect(geometry.cellOverflow).toBe(false);
+      expect(geometry.statusWidth).toBeGreaterThan(0);
+      expect(geometry.descriptionWidth).toBeGreaterThan(geometry.statusWidth);
+    }).toPass({ timeout: 2_000 });
   }
 });

@@ -1,6 +1,8 @@
-import { PI_WEB_PLUGIN_LIFECYCLE_VERSION, ASK_USER_COMMENT_MAX_LENGTH, ASK_USER_ID_MAX_LENGTH, ASK_USER_OPTION_LIMIT, ASK_USER_OTHER_TEXT_MAX_LENGTH, ASK_USER_QUESTION_LIMIT, ASK_USER_TEXT_MAX_LENGTH, EXTENSION_DIALOG_ID_MAX_LENGTH, EXTENSION_DIALOG_INPUT_MAX_LENGTH, EXTENSION_DIALOG_OPTION_LIMIT, EXTENSION_DIALOG_TEXT_MAX_LENGTH, SESSION_NOTIFICATION_LIMIT, SESSION_NOTIFICATION_MESSAGE_BYTES, SESSION_UNREAD_CATALOG_ID_MAX_LENGTH, SESSION_UNREAD_COMPLETED_AT_MAX_LENGTH, SESSION_UNREAD_CWD_MAX_LENGTH, SESSION_UNREAD_LIMIT, SESSION_UNREAD_SESSION_ID_MAX_LENGTH, type ArchiveSessionsResponse, type AskUserCloseReason, type AskUserOutcome, type AskUserQuestion, type AskUserQuestionOption, type AskUserQuestionRecord, type AskUserRequest, type PendingExtensionDialog, type AuthProviderOption, type AuthProviderStatus, type AuthProvidersResponse, type AuthStatusSource, type AuthType, type CommandOption, type CommandResult, type DeleteWorkspaceFileResponse, type ExtensionDialogAnswer, type ExtensionDialogCloseReason, type ExtensionDialogCloseResponse, type ExtensionDialogKind, type ExtensionDialogOutcome, type FileContentResponse, type FileSuggestion, type FileTreeEntry, type FileTreeResponse, type GlobalSessionEvent, type Machine, type MachineHealth, type MachineKind, type MachineRuntime, type MachineStatus, type MessagePage, type McpAuthServersResponse, type ModelSelectionResponse, type MoveWorkspaceFileResponse, type OAuthFlowState, type PiWebCapability, type PiWebComponentStatus, type PiWebConfigEnvOverrides, type PiWebConfigResponse, type PiWebConfigValues, type PiWebDeprecatedAgentInput, type PiWebInstallationInfo, type PiWebPluginConfigMap, type PiWebPluginInfo, type PiWebPluginsResponse, type PiWebPluginScope, type PiWebReleaseStatus, type PiWebRuntimeComponent, type PiWebRuntimeResponse, type PiWebServiceComponent, type PiWebShortcutConfig, type PiWebStatusMessage, type PiWebStatusResponse, type PiWebStatusSeverity, type Project, type QueuedSessionMessage, type SavedPromptAttachment, type SessionBulkArchiveResponse, type SessionBulkDeleteArchivedResponse, type SessionBulkFailure, type SessionCleanupExecuteResponse, type SessionCleanupPreviewResponse, type SessionCleanupProjectSummary, type SessionCleanupThresholds, type SessionCleanupTotals, type SessionInfo, type SessionLocation, type SessionModel, type SessionModelCatalogEntry, type SessionModelCatalogResponse, type SessionNotification, type SessionNotificationClearReason, type SessionNotificationDismissThrough, type SessionNotificationInboxDelta, type SessionNotificationInboxEvent, type SessionNotificationInboxSnapshot, type SessionNotificationSeverity, type SessionNotificationSummary, type ServerNotice, type ServerNoticeEvent, type ServerNoticeSeverity, type ServerNoticeSnapshot, type SessionStatus, type SessionStreamSnapshot, type SessionTranscriptSnapshot, type SessionUiEvent, type SessionUnreadCatalogSnapshot, type SessionUnreadEvent, type SessionUnreadSummary, type SessionWarning, type SessionWarningSeverity, type SlashCommand, type ThinkingLevelsResponse, type WriteWorkspaceFileResponse, type Workspace, type WorkspaceEffectiveConfig, type WorkspaceTrustResponse } from "../../../shared/apiTypes";
+import { Guard } from "pi-web-typebox/guard";
+import type { MoveWorkspaceDirectoryResponse } from "../../../shared/apiTypes";
+import { PI_WEB_PLUGIN_LIFECYCLE_VERSION, ASK_USER_COMMENT_MAX_LENGTH, ASK_USER_CONTEXT_MAX_LENGTH, ASK_USER_ID_MAX_LENGTH, ASK_USER_OPTION_LIMIT, ASK_USER_OTHER_TEXT_MAX_LENGTH, ASK_USER_QUESTION_LIMIT, ASK_USER_TEXT_MAX_LENGTH, EXTENSION_DIALOG_ID_MAX_LENGTH, EXTENSION_DIALOG_INPUT_MAX_LENGTH, EXTENSION_DIALOG_OPTION_LIMIT, EXTENSION_DIALOG_TEXT_MAX_LENGTH, SESSION_NOTIFICATION_LIMIT, SESSION_NOTIFICATION_MESSAGE_BYTES, SESSION_UNREAD_CATALOG_ID_MAX_LENGTH, SESSION_UNREAD_COMPLETED_AT_MAX_LENGTH, SESSION_UNREAD_CWD_MAX_LENGTH, SESSION_UNREAD_LIMIT, SESSION_UNREAD_SESSION_ID_MAX_LENGTH, type ArchiveSessionsResponse, type AskUserCloseReason, type AskUserOutcome, type AskUserQuestion, type AskUserQuestionOption, type AskUserQuestionRecord, type AskUserRequest, type PendingExtensionDialog, type AuthProviderOption, type AuthProviderStatus, type AuthProvidersResponse, type AuthStatusSource, type AuthType, type CommandOption, type CommandResult, type DeleteWorkspaceFileResponse, type ExtensionDialogAnswer, type ExtensionDialogCloseReason, type ExtensionDialogCloseResponse, type ExtensionDialogKind, type ExtensionDialogOutcome, type FileContentResponse, type FileSuggestion, type FileTreeEntry, type FileTreeResponse, type GlobalSessionEvent, type Machine, type MachineHealth, type MachineKind, type MachineRuntime, type MachineStatus, type MessagePage, type McpAuthServersResponse, type ModelSelectionResponse, type MoveWorkspaceFileResponse, type OAuthFlowState, type PiWebCapability, type PiWebComponentStatus, type PiWebConfigEnvOverrides, type PiWebConfigResponse, type PiWebConfigValues, type PiWebDeprecatedAgentInput, type PiWebInstallationInfo, type PiWebPluginConfigMap, type PiWebPluginInfo, type PiWebPluginsResponse, type PiWebPluginScope, type PiWebReleaseStatus, type PiWebRuntimeComponent, type PiWebRuntimeResponse, type PiWebServiceComponent, type PiWebShortcutConfig, type PiWebStatusMessage, type PiWebStatusResponse, type PiWebStatusSeverity, type Project, type QueuedSessionMessage, type SavedPromptAttachment, type SessionBulkArchiveResponse, type SessionBulkDeleteArchivedResponse, type SessionBulkFailure, type SessionCleanupExecuteResponse, type SessionCleanupPreviewResponse, type SessionCleanupProjectSummary, type SessionCleanupThresholds, type SessionCleanupTotals, type SessionInfo, type SessionLocation, type SessionModel, type SessionModelCatalogEntry, type SessionModelCatalogResponse, type SessionNotification, type SessionNotificationClearReason, type SessionNotificationDismissThrough, type SessionNotificationInboxDelta, type SessionNotificationInboxEvent, type SessionNotificationInboxSnapshot, type SessionNotificationSeverity, type SessionNotificationSummary, type ServerNotice, type ServerNoticeEvent, type ServerNoticeSeverity, type ServerNoticeSnapshot, type SessionStatus, type SessionStreamSnapshot, type SessionTranscriptSnapshot, type SessionUiEvent, type SessionUnreadCatalogSnapshot, type SessionUnreadEvent, type SessionUnreadSummary, type SessionWarning, type SessionWarningSeverity, type SlashCommand, type ThinkingLevelsResponse, type WriteWorkspaceFileResponse, type Workspace, type WorkspaceEffectiveConfig, type WorkspaceTrustResponse } from "../../../shared/apiTypes";
 import { parseMachineStatusSnapshot, type MachineStatusSnapshot, type MachineStatusUiEvent } from "../../../shared/machineStatus";
-import type { JsonValue, PiPackageInfo, PiPackageInstallableSuggestion, PiPackageMutationAction, PiPackageMutationResponse, PiPackageScope, PiPackagesResponse, SessionActivity, SessionStartupProgressEvent, SessionTreeForkResult, SessionTreeNavigateResult, SessionTreeNode, SessionTreeNodeKind, SessionTreeSnapshot, WorkspaceProviderDiagnostic, WorkspaceProviderDiagnosticCode, WorkspaceProviderResolution, WorkspaceProviderResolutionStatus, WorkspaceProviderTier } from "../../../shared/apiTypes";
+import type { JsonValue, PiPackageInfo, PiPackageInstallableSuggestion, PiPackageMutationAction, PiPackageMutationResponse, PiPackageScope, PiPackagesResponse, PiPackageUpdatesResponse, SessionActivity, SessionStartupProgressEvent, SessionTreeForkResult, SessionTreeNavigateResult, SessionTreeNode, SessionTreeNodeKind, SessionTreeSnapshot, WorkspaceProviderDiagnostic, WorkspaceProviderDiagnosticCode, WorkspaceProviderResolution, WorkspaceProviderResolutionStatus, WorkspaceProviderTier } from "../../../shared/apiTypes";
 
 import { parseServerNoticePresentation } from "../../../shared/serverNoticePresentation";
 import { parseWorkspaceRemovalLocalization } from "../../../shared/workspaceRemovalPresentation";
@@ -14,8 +16,11 @@ import { PI_WEB_PLUGIN_RECOVERY_COMMANDS, pluginDisableRecoveryCommand } from ".
 import { parseServerNoticeScope } from "../../../shared/serverNoticeContract";
 import { requireDefaultThemePreference } from "../../../shared/themePreference";
 import { requireDefaultLocalization } from "../../../shared/defaultLocalization";
+import { requireLogLevel } from "../../../shared/logLevel";
 import { requireDefaultStreamingBehavior } from "../../../shared/streamingBehavior";
 import { requireInstallationName } from "../../../shared/installationName";
+import { requireWorktreeFolder } from "../../../shared/worktreeFolder";
+import type { ProjectSettings } from "../../../shared/apiTypes";
 import { requireHostAccess } from "../../../shared/hostAccess";
 import { parseRuntimeActivityPresentation } from "../../../shared/sessionActivityPresentation";
 
@@ -159,7 +164,24 @@ function optionalMachineStatus(record: Record<string, unknown>, key: string): Ma
 
 export function parseProject(value: unknown): Project {
   const record = requireRecord(value);
-  return { id: requireString(record, "id"), name: requireString(record, "name"), path: requireString(record, "path"), createdAt: requireString(record, "createdAt") };
+  return {
+    id: requireString(record, "id"), name: requireString(record, "name"), path: requireString(record, "path"), createdAt: requireString(record, "createdAt"),
+    ...optionalField("worktreeFolder", record["worktreeFolder"] === undefined ? undefined : requireWorktreeFolder(record["worktreeFolder"], "Project worktree folder")),
+  };
+}
+
+export function parseProjectSettings(value: unknown): ProjectSettings {
+  const record = requireRecord(value);
+  const folder = requireRecord(record["worktreeFolder"]);
+  const source = folder["source"];
+  if (source !== "project" && source !== "machine" && source !== "deployment" && source !== "environment" && source !== "suggested") throw new Error("Invalid worktree folder source");
+  return {
+    project: parseProject(record["project"]),
+    worktreeFolder: {
+      path: requireString(folder, "path"), source,
+      ...optionalField("enforcedBy", optionalString(folder, "enforcedBy")),
+    },
+  };
 }
 
 export function parseWorkspace(value: unknown): Workspace {
@@ -379,9 +401,13 @@ export function parseAskUserRequest(value: unknown): AskUserRequest {
   const questions = boundedArrayOf(record["questions"], parseAskUserQuestion, ASK_USER_QUESTION_LIMIT, "questions");
   if (questions.length === 0) throw new Error("Ask has no questions");
   assertUniqueStrings(questions.map((question) => question.id), "ask question id");
+  const context = optionalString(record, "context");
+  if (context === "") throw new Error("Expected non-empty string field: context");
+  if (context !== undefined && !Guard.IsMaxLength(context, ASK_USER_CONTEXT_MAX_LENGTH)) throw new Error("String field exceeds limit: context");
   return {
     askId: requireBoundedNonEmptyString(record, "askId", ASK_USER_ID_MAX_LENGTH),
     askedAt: requireNonEmptyString(record, "askedAt"),
+    ...optionalField("context", context),
     questions,
   };
 }
@@ -558,6 +584,7 @@ export function parseSessionStatus(value: unknown): SessionStatus {
     recentlyActiveElsewhere: recentlyActiveElsewhere ?? warnings?.some(isLegacyOtherInstanceActivityWarning) ?? false,
     ...optionalField("interventionRequired", parseOptionalBoolean(record["interventionRequired"], "interventionRequired")),
     isStreaming: requireBoolean(record, "isStreaming"),
+    ...optionalField("lastAgentProgressAt", optionalNonEmptyString(record, "lastAgentProgressAt")),
     isCompacting: requireBoolean(record, "isCompacting"),
     isBashRunning: requireBoolean(record, "isBashRunning"),
     pendingMessageCount: requireNumber(record, "pendingMessageCount"),
@@ -788,7 +815,7 @@ export function parseSessionStreamEvent(value: unknown): SessionUiEvent {
 }
 
 type RealtimeStreamEvent =
-  | Extract<GlobalSessionEvent, { type: "status.update" | "activity.update" | "session.name" | "session.created" | "models.changed" | "workspaces.changed" | "session-pins.changed" | "notices.updated" }>
+  | Extract<GlobalSessionEvent, { type: "status.update" | "activity.update" | "session.name" | "session.created" | "session.metadata" | "models.changed" | "workspaces.changed" | "session-pins.changed" | "notices.updated" }>
   | MachineStatusUiEvent;
 
 export function parseRealtimeStreamEvent(value: unknown): RealtimeStreamEvent {
@@ -802,6 +829,8 @@ export function parseRealtimeStreamEvent(value: unknown): RealtimeStreamEvent {
       return parseSessionNameEvent(record);
     case "session.created":
       return { type: "session.created", session: parseSessionInfo(record["session"]) };
+    case "session.metadata":
+      return { type: "session.metadata", sessionId: requireNonEmptyString(record, "sessionId"), metadata: parseSessionUiMetadata(record["metadata"]) };
     case "models.changed":
       return { type: "models.changed", revision: requireNonNegativeSafeInteger(record, "revision") };
     case "workspaces.changed":
@@ -1478,6 +1507,11 @@ export function parseDeleteWorkspaceFileResponse(value: unknown): DeleteWorkspac
   };
 }
 
+export function parseMoveWorkspaceDirectoryResponse(value: unknown): MoveWorkspaceDirectoryResponse {
+  const record = requireRecord(value);
+  return { fromPath: requireString(record, "fromPath"), toPath: requireString(record, "toPath") };
+}
+
 export function parseMoveWorkspaceFileResponse(value: unknown): MoveWorkspaceFileResponse {
   const record = requireRecord(value);
   return {
@@ -1544,6 +1578,8 @@ function parsePiWebConfigValues(value: unknown): PiWebConfigValues {
     ...optionalField("host", optionalString(record, "host")),
     ...optionalField("port", optionalNumber(record, "port")),
     ...optionalField("installationName", record["installationName"] === undefined ? undefined : requireInstallationName(record["installationName"])),
+    ...optionalField("logLevel", record["logLevel"] === undefined ? undefined : requireLogLevel(record["logLevel"], "response")),
+    ...optionalField("httpAccessLog", optionalBoolean(record, "httpAccessLog")),
     ...optionalField("allowedHosts", optionalAllowedHosts(record["allowedHosts"])),
     ...optionalField("hostAccess", record["hostAccess"] === undefined ? undefined : requireHostAccess(record["hostAccess"], "response hostAccess")),
     ...optionalField("shortcuts", optionalShortcuts(record["shortcuts"])),
@@ -1566,6 +1602,8 @@ function parsePiWebConfigValues(value: unknown): PiWebConfigValues {
     ...optionalField("askUser", optionalBoolean(record, "askUser")),
     ...optionalField("environmentFacts", optionalBoolean(record, "environmentFacts")),
     ...optionalField("extensionDialogsTimeoutMs", optionalNumber(record, "extensionDialogsTimeoutMs")),
+    ...optionalField("sessionIdleEvictionMs", optionalNumber(record, "sessionIdleEvictionMs")),
+    ...optionalField("defaultWorktreeFolder", record["defaultWorktreeFolder"] === undefined ? undefined : requireWorktreeFolder(record["defaultWorktreeFolder"], "Default worktree folder")),
     ...optionalField("sessionArchive", optionalSessionArchive(record["sessionArchive"])),
   };
   return config;
@@ -1574,7 +1612,10 @@ function parsePiWebConfigValues(value: unknown): PiWebConfigValues {
 function optionalSessionArchive(value: unknown): PiWebConfigValues["sessionArchive"] {
   if (value === undefined) return undefined;
   if (!isRecord(value) || Array.isArray(value)) throw new Error("Invalid PI WEB sessionArchive field");
-  return { ...optionalField("directory", optionalString(value, "directory")) };
+  return {
+    ...optionalField("directory", optionalString(value, "directory")),
+    ...optionalField("root", optionalString(value, "root")),
+  };
 }
 
 function optionalAgent(value: unknown): PiWebConfigValues["agent"] | undefined {
@@ -1675,6 +1716,14 @@ export function parsePiPackagesResponse(value: unknown): PiPackagesResponse {
   };
 }
 
+export function parsePiPackageUpdatesResponse(value: unknown): PiPackageUpdatesResponse {
+  const record = requireRecord(value);
+  return { updates: arrayOf((entry: unknown) => {
+    const update = requireRecord(entry);
+    return { source: requireString(update, "source"), scope: parsePiPackageScope(update["scope"]) };
+  })(record["updates"]) };
+}
+
 export function parsePiPackageMutationResponse(value: unknown): PiPackageMutationResponse {
   const record = requireRecord(value);
   const source = optionalString(record, "source");
@@ -1697,6 +1746,9 @@ function parsePiPackageInfo(value: unknown): PiPackageInfo {
     scope: parsePiPackageScope(record["scope"]),
     filtered: requireBoolean(record, "filtered"),
     ...optionalField("installedPath", optionalString(record, "installedPath")),
+    ...optionalField("declaredName", optionalString(record, "declaredName")),
+    ...optionalField("label", optionalString(record, "label")),
+    ...optionalField("description", optionalString(record, "description")),
   };
 }
 
@@ -1943,7 +1995,7 @@ function optionalPiWebInstallationInfo(value: unknown): PiWebInstallationInfo | 
   if (value === undefined) return undefined;
   const record = requireRecord(value);
   const kind = requireString(record, "kind");
-  if (kind !== "pi-package" && kind !== "npm-global" && kind !== "local" && kind !== "docker" && kind !== "unknown") throw new Error("Invalid PI WEB installation kind");
+  if (kind !== "pi-package" && kind !== "npm-global" && kind !== "locked" && kind !== "local" && kind !== "docker" && kind !== "unknown") throw new Error("Invalid PI WEB installation kind");
   const scope = record["scope"];
   if (scope !== undefined && scope !== "user" && scope !== "project") throw new Error("Invalid PI WEB installation scope");
   const dockerMode = record["dockerMode"];
@@ -1978,6 +2030,7 @@ function parsePiWebCommands(value: unknown): PiWebStatusResponse["commands"] {
     ...optionalField("restartWeb", optionalString(record, "restartWeb")),
     ...optionalField("restartSessiond", optionalString(record, "restartSessiond")),
     ...optionalField("status", optionalString(record, "status")),
+    ...optionalField("updatePi", optionalString(record, "updatePi")),
   };
 }
 
@@ -1988,7 +2041,6 @@ function parsePiWebStatusMessage(value: unknown): PiWebStatusMessage {
     severity: parsePiWebStatusSeverity(record["severity"]),
     title: requireString(record, "title"),
     body: requireString(record, "body"),
-    ...optionalField("command", optionalString(record, "command")),
   };
 }
 

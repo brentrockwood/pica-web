@@ -87,7 +87,7 @@ export function chatMessageMetadataLabel(message: ChatLine): string {
   const time = timestamp === undefined ? undefined : formatMessageTimestamp(timestamp);
   const model = chatMessageModelLabel(message);
   const parts = [time, model, message.meta?.thinkingLevel].filter((part): part is string => part !== undefined && part !== "");
-  return parts.length === 0 ? chatTranscriptMessages.t("noMetadata") : localization.list(parts);
+  return parts.length === 0 ? chatTranscriptMessages.t("noMetadata") : parts.join(" · ");
 }
 
 function formatMessageTimestamp(timestamp: string): string | undefined {
@@ -180,7 +180,6 @@ export class ChatView extends LitElement {
   @query(".chat") private chat?: HTMLDivElement;
   @query("pi-web-image-gallery-dialog") private imageGalleryDialog?: ImageGalleryDialog;
   @state() private followingLive = false;
-  @state() private expandedMetaKey: string | undefined;
   private readonly disclosures = new ChatDisclosureController();
   private readonly transientDisclosures = new Map<string, boolean>();
   private readonly scrollFlows = new ChatScrollFlows({
@@ -194,10 +193,11 @@ export class ChatView extends LitElement {
     isLoadingMore: () => this.loadingMore || this.loadMoreRequested,
     canRequestEarlier: () => this.onLoadMore !== undefined,
     requestEarlier: () => { this.requestLoadMore(); },
-    getOpenForm: (kind) => this.renderRoot.querySelector<HTMLElement>(kind === "dialog"
-      ? ".chat > extension-dialog-card.open-dialog-card"
-      : kind === "ask" ? ".chat ask-user-card.open-question-card"
-      : ".chat ask-user-card.open-question-card, .chat > extension-dialog-card.open-dialog-card") ?? undefined,
+    getOpenForm: (kind) => {
+      const ask = ".chat .ask-user-request:has(> ask-user-card.open-question-card)";
+      const dialog = ".chat > extension-dialog-card.open-dialog-card";
+      return this.renderRoot.querySelector<HTMLElement>(kind === "dialog" ? dialog : kind === "ask" ? ask : `${ask}, ${dialog}`) ?? undefined;
+    },
   });
   private lastOpenQuestionId: string | undefined;
   private questionOutcomes = transcriptQuestionOutcomes([]);
@@ -256,8 +256,8 @@ export class ChatView extends LitElement {
     if (upward) this.scrollFlows.onUpIntent();
     else this.scrollFlows.onInteraction();
   };
-  private readonly handleJumpTop = () => { this.scrollFlows.jumpToTop(); };
-  private readonly handleJumpEnd = () => { this.scrollFlows.jumpToEnd(); };
+  readonly jumpToTop = (): void => { this.scrollFlows.jumpToTop(); };
+  readonly jumpToEnd = (): void => { this.scrollFlows.jumpToEnd(); };
   private readonly openImageZoom = (image: ImageOpenDetail): void => {
     if (this.behaviors.loadImages) this.imageGalleryDialog?.show([image]);
   };
@@ -417,10 +417,10 @@ export class ChatView extends LitElement {
     const following = this.behaviors.followTail && this.followingLive;
     const state = !this.behaviors.followTail ? "disabled" : following ? "following" : "paused";
     return html`<nav class="chat-jumps" aria-label=${chrome.t("navigation")}>
-      <button type="button" title=${chrome.t("jumpTop")} aria-label=${chrome.t("jumpTop")} @click=${this.handleJumpTop}>↑</button>
+      <button type="button" title=${chrome.t("jumpTop")} aria-label=${chrome.t("jumpTop")} @click=${this.jumpToTop}>↑</button>
       <button type="button" class=${following ? "following" : ""}
         title=${chrome.t("endTitle", { state })}
-        aria-label=${chrome.t("jumpEnd")} aria-describedby="chat-follow-state" @click=${this.handleJumpEnd}>↓</button>
+        aria-label=${chrome.t("jumpEnd")} aria-describedby="chat-follow-state" @click=${this.jumpToEnd}>↓</button>
       <span id="chat-follow-state" class="chat-follow-state">${chrome.t("followState", { state })}</span>
     </nav>`;
   }
@@ -589,12 +589,8 @@ export class ChatView extends LitElement {
         isOpen: (key, defaultOpen) => this.isDisclosureOpen(key, defaultOpen),
         toggle: (key, event, defaultOpen) => { this.onDisclosureToggle(key, event, defaultOpen); },
       },
-      metadata: {
-        timestamp: (message) => this.showMessageTimestamps && message.meta?.timestamp !== undefined ? formatMessageTimestamp(message.meta.timestamp) : undefined,
-        expandedKey: this.expandedMetaKey,
-        label: (message) => this.messageMetaLabel(message),
-        expand: (key) => { this.expandedMetaKey = key; },
-      },
+      metadataLabel: (message) => this.messageMetaLabel(message),
+      messageTimestamp: (message) => this.showMessageTimestamps && message.meta?.timestamp !== undefined ? formatMessageTimestamp(message.meta.timestamp) : undefined,
       actions: this.messageActionController,
       openQuestionId: () => this.openQuestion()?.askId,
       questionOutcomes: this.questionOutcomes,

@@ -218,17 +218,54 @@ describe("application rendering boundaries", () => {
     await settle(app);
     const focus: unknown = Reflect.get(app, "openChatAndFocusComposer");
     if (typeof focus !== "function") throw new Error("Expected Chat navigation action");
-    const focusing: unknown = Reflect.apply(focus, app, []);
+    Reflect.apply(focus, app, []);
     await settle(app);
     runFrame();
     await settle(app);
     expect(app.shadowRoot?.querySelector("prompt-editor")).toBeNull();
     runFrame();
-    await focusing;
     await settle(app);
     const editor = app.shadowRoot?.querySelector("prompt-editor");
     expect(editor).toBeInstanceOf(PromptEditor);
     expect(deepActiveElement(document)).toBe(editor?.shadowRoot?.querySelector(".cm-content"));
+  });
+
+  it.each([
+    ["no composer is mounted", undefined],
+    ["the reused composer was disabled", { ...session, archived: true }],
+  ] as const)("focuses a started session's composer in the installed app when %s", async (_case, previous) => {
+    const app = new RenderOnlyApp();
+    const shell: unknown = Reflect.get(app, "appShell");
+    const controller: unknown = Reflect.get(app, "sessions");
+    if (!(shell instanceof AppShellController) || !(controller instanceof SessionController)) throw new Error("Expected app controllers");
+    // The installed app does not auto-focus after scroll transitions; only the
+    // explicit start request can focus the new composer.
+    shell.isPwaDisplayMode = true;
+    const backendStart = new Promise<SessionInfo>(() => undefined);
+    if (!Reflect.set(controller, "api", { startSession: () => backendStart })) throw new Error("Could not stub session start API");
+    patchState(app, { selectedWorkspace: workspace, workspaces: [workspace], sessions: previous === undefined ? [] : [previous], selectedSession: previous, mainView: "chat" });
+    document.body.append(app);
+    await settle(app);
+    const previousEditor = app.shadowRoot?.querySelector<PromptEditor>("prompt-editor") ?? undefined;
+    expect(previousEditor?.disabled).toBe(previous === undefined ? undefined : true);
+    // Browsers cannot focus non-editable CodeMirror content; happy-dom can, so
+    // record editability at the moment focus arrives.
+    const editableAtFocus: (string | null)[] = [];
+    app.shadowRoot?.addEventListener("focusin", (event) => {
+      const target = event.composedPath()[0];
+      if (target instanceof HTMLElement && target.classList.contains("cm-content")) editableAtFocus.push(target.getAttribute("contenteditable"));
+    });
+
+    const start: unknown = Reflect.get(app, "startSessionAndOpenChat");
+    if (typeof start !== "function") throw new Error("Expected session start action");
+    Reflect.apply(start, app, []);
+    await settle(app);
+
+    const editor = app.shadowRoot?.querySelector("prompt-editor");
+    expect(editor).toBeInstanceOf(PromptEditor);
+    if (previousEditor !== undefined) expect(editor).toBe(previousEditor);
+    expect(deepActiveElement(document)).toBe(editor?.shadowRoot?.querySelector(".cm-content"));
+    expect(editableAtFocus).toEqual(["true"]);
   });
 
   it.each(["hide", "disconnect"] as const)("cancels scheduled Chat loading when the shell changes before paint: %s", async (action) => {
@@ -558,6 +595,52 @@ describe("application rendering boundaries", () => {
     const reloaded = await mountApp({});
     await settle(reloaded);
     expect(Reflect.get(reloaded, "navigationPreferences")).toEqual(loadNavigationPreferences());
+  });
+
+  it("runs custom chat jump shortcuts only while the transcript is visible", async () => {
+    const { app } = await mountMobileNavigationApp({ selectedWorkspace: workspace, selectedSession: session, sessions: [session], mainView: "chat" });
+    const transcript = app.shadowRoot?.querySelector("chat-view")?.shadowRoot?.querySelector<HTMLElement>(".chat");
+    if (!transcript) throw new Error("Expected transcript scroller");
+    Object.defineProperty(transcript, "scrollHeight", { value: 1000 });
+    transcript.scrollTop = 300;
+    Reflect.set(app, "shortcutConfig", { "app.chat.jump-to-top": "mod+up", "app.chat.jump-to-end": "mod+down" });
+    // The render-only fixture skips connection to the global keyboard listener.
+    const dispatch: unknown = Reflect.get(app, "onKeyDown");
+    if (typeof dispatch !== "function") throw new Error("Expected keyboard dispatcher");
+    const press = (key: string) => {
+      const event = new KeyboardEvent("keydown", { key, ctrlKey: true, cancelable: true });
+      Reflect.apply(dispatch, app, [event]);
+      return event.defaultPrevented;
+    };
+
+    expect(press("ArrowUp")).toBe(true);
+    expect(transcript.scrollTop).toBe(0);
+    expect(press("ArrowDown")).toBe(true);
+    expect(transcript.scrollTop).toBe(1000);
+
+    patchState(app, { mainView: "navigation" });
+    await settle(app);
+    expect(transcript.isConnected).toBe(true);
+    expect(press("ArrowUp")).toBe(false);
+    expect(transcript.scrollTop).toBe(1000);
+  });
+
+  it("leaves the mobile composer for Sessions and focuses the active tab with w t", async () => {
+    const { app } = await mountMobileNavigationApp({ selectedWorkspace: workspace, selectedSession: session, sessions: [session], mainView: "chat" });
+    const editor = promptEditor(app);
+    const frame = manualAnimationFrames();
+    editor.replaceText("unfinished");
+    editor.view?.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true, cancelable: true }));
+    await settle(app);
+    frame();
+    await settle(app);
+    const list = app.shadowRoot?.querySelector("app-navigation-panel")?.shadowRoot?.querySelector("session-list");
+    expect(list?.shadowRoot?.activeElement).toBeTruthy();
+    expect(editor.view?.state.doc.toString()).toBe("unfinished");
+    const dispatch: unknown = Reflect.get(app, "onKeyDown");
+    if (typeof dispatch !== "function") throw new Error("Expected keyboard dispatcher");
+    for (const key of ["w", "t"]) Reflect.apply(dispatch, app, [new KeyboardEvent("keydown", { key, cancelable: true })]);
+    expect(deepActiveElement(document)).toBe(namedButton(app.shadowRoot?.querySelector("app-mobile-main-tabs")?.shadowRoot, "Sessions"));
   });
 
   it.each([false, true])("restores the same destination after reordering while Navigation is open (desktop=%s)", async (desktop) => {
@@ -1276,7 +1359,7 @@ describe("application rendering boundaries", () => {
     const app = await mountApp({
       selectedProject: { id: "project", name: "Project", path: "/repo", createdAt: "now" },
       selectedWorkspace: workspace, workspaces: [workspace], selectedSession: session, sessions: [session],
-      mainView: "chat", messages: [{ role: "assistant", parts: [{ type: "text", text: "[file](./reports/a%20%231.txt)" }] }],
+      mainView: "chat", messages: [{ role: "assistant", parts: [{ type: "text", text: "file://./reports/a%20%231.txt" }] }],
     });
     const registry: unknown = Reflect.get(app, "plugins");
     if (!(registry instanceof PluginRegistry)) throw new Error("Expected plugin registry");

@@ -40,7 +40,7 @@ export class PiSessionEventConnections {
         if (typeof handler !== "function") throw new Error("PI event handler must be a function");
         // Native Pi awaits/catches handler results despite its void callback type.
         // Return async work to that error boundary instead of dropping rejections.
-        // eslint-disable-next-line @typescript-eslint/no-misused-promises
+        // oxlint-disable-next-line typescript/no-misused-promises
         const detach = hosted.bus.on(channel, (data) => {
           if (!controller.signal.aborted) return handler(data);
         });
@@ -54,6 +54,16 @@ export class PiSessionEventConnections {
     hosted.connections.add(connection);
     lifetime.addEventListener("abort", close, { once: true });
     return connection;
+  }
+
+  vetoesIdleEviction(session: object, idleMs: number): boolean {
+    let vetoed = false;
+    // Pi invokes listeners synchronously up to their first await. Only objections
+    // raised during this dispatch count; the host never waits for extension I/O.
+    this.sessions.get(session)?.bus.emit("pi-web:session-before-idle-eviction", Object.freeze({
+      idleMs, veto: () => { vetoed = true; },
+    }));
+    return vetoed;
   }
 
   close(session: object): void {

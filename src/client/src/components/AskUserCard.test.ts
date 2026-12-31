@@ -428,7 +428,6 @@ describe("ask-user-card closed request", () => {
     const summary = requiredElement(disclosure.querySelector("summary"), "question summary");
     expect(summary.classList.contains("ui-transcript-disclosure")).toBe(true);
     expect(summary.querySelector(".disclosure-indicator")).toBeNull();
-    expect(summary.textContent).toContain("Questions");
     summary.click();
     expect(disclosure.open).toBe(true);
     expect(root.textContent).toContain("Used for examples.");

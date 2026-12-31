@@ -35,11 +35,10 @@ describe("settings-shortcuts-panel layout", () => {
     ]);
     button(frame, "Refresh shortcuts").click();
     expect(panel.onReload).toHaveBeenCalledOnce();
-    expect(panel.renderRoot.querySelector(".config-path-card")?.textContent).toContain("/tmp/pi-web/config.json");
+    expect(panel.renderRoot.querySelector(".ui-settings-detail-value--path")?.textContent).toBe("/tmp/pi-web/config.json");
     expect([...panel.renderRoot.querySelectorAll("h3")].map((heading) => heading.textContent)).toContain("Chat composer");
     expect(row(panel, COMPOSER_SEND_DESKTOP).textContent).toContain("Send message — desktop");
-    expect(row(panel, COMPOSER_SEND_MOBILE).textContent).toContain("Send message — touch or narrow screen");
-    expect(panel.renderRoot.textContent).toContain("Touch or narrow screen applies when the primary pointer is coarse or the viewport is at most 760px wide. Desktop applies otherwise.");
+    expect(row(panel, COMPOSER_SEND_MOBILE).textContent).toContain("Send message — touch");
     expect(panel.renderRoot.querySelectorAll("article")).toHaveLength(2);
     expect(panel.renderRoot.querySelector('input[type="radio"]')).toBeNull();
     expect(panel.renderRoot.textContent).not.toContain("No actions registered.");
@@ -53,7 +52,7 @@ describe("settings-shortcuts-panel layout", () => {
     expect(frameRoot(panel).querySelector("h2")?.textContent).toBe("Keyboard shortcuts");
     expect(button(frameRoot(panel), "Refresh shortcuts").disabled).toBe(true);
     expect(panel.renderRoot.querySelector(".loading-card")?.textContent).toBe("Loading shortcuts…");
-    expect(panel.renderRoot.querySelector(".config-path-card")).toBeNull();
+    expect(panel.renderRoot.querySelector(".ui-settings-details")).toBeNull();
     expect(panel.renderRoot.querySelector(".prompt-enter-card")).toBeNull();
   });
 });
@@ -62,7 +61,7 @@ describe("settings-shortcuts-panel send behavior", () => {
   it("defaults to steer and saves either behavior without dropping other config", async () => {
     const onSave = vi.fn<SaveHandler>();
     const panel = await panelWithShortcuts({ shortcuts: { "core:other": "mod+o" } }, onSave);
-    const select = panel.renderRoot.querySelector<HTMLSelectElement>('select[aria-label="Send while agent is running"]');
+    const select = panel.renderRoot.querySelector<HTMLSelectElement>('select[aria-describedby="send-behavior-help"]');
     if (select === null) throw new Error("Missing send behavior setting");
     expect(select.value).toBe("steer");
     select.value = "followUp";
@@ -118,6 +117,43 @@ describe("settings-shortcuts-panel shortcut row actions", () => {
         ...(operation === "Restore default" ? {} : { "git:view.git": operation === "Disable shortcut" ? null : "mod+9" }),
       },
     });
+  });
+});
+
+describe("leader key", () => {
+  it("previews a conflicting prefix before saving, preserves drafts and restores a single mapped default", async () => {
+    const onSave = vi.fn<SaveHandler>();
+    const panel = await panelWithShortcuts({}, onSave, shortcutAction({ shortcut: "w k" }));
+    panel.actions = [...panel.actions, shortcutAction({ id: "plugin:block", title: "Block", shortcut: "g" })];
+    await settle(panel);
+    await editShortcut(panel, "plugin:block", "h");
+    await editShortcut(panel, "$leader", "g p");
+    const apply = button(panel.renderRoot, "Apply leader key");
+    expect(apply.disabled).toBe(true);
+    await editShortcut(panel, "$leader", "g");
+    const preview = panel.renderRoot.querySelector("#leader-preview");
+    expect(preview?.textContent).toContain("Block");
+    expect(preview?.textContent).toContain("Open palette");
+    expect(onSave).not.toHaveBeenCalled();
+    expect(input(panel, "core:open-palette").value).toBe("w k");
+    apply.click();
+    const saved = { shortcuts: { $leader: "g" } };
+    expect(onSave).toHaveBeenCalledExactlyOnceWith(saved);
+    panel.configResponse = configResponse(saved);
+    await settle(panel);
+    expect(input(panel, "plugin:block").value).toBe("h");
+    expect(apply.disabled).toBe(true);
+    panel.configResponse = configResponse({ shortcuts: { $leader: "g", "core:open-palette": "alt+k" } });
+    await settle(panel);
+    await clickRow(panel, "core:open-palette", "Restore default");
+    expect(onSave).toHaveBeenLastCalledWith({ shortcuts: { $leader: "g" } });
+    panel.configResponse = configResponse({ shortcuts: { $leader: "g" } });
+    await settle(panel);
+    expect(input(panel, "core:open-palette").value).toBe("g k");
+    button(panel.renderRoot, "Preview default (W)").click();
+    await settle(panel);
+    apply.click();
+    expect(onSave).toHaveBeenLastCalledWith({ shortcuts: {} });
   });
 });
 

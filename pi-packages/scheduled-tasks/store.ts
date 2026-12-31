@@ -1,6 +1,17 @@
 import { randomUUID } from "node:crypto";
+import { ATTENTION_STATUSES } from "./attention.js";
 import { nextOccurrence, text, validateTask, type Execution, type Task, type TaskInput, type ThinkingLevel } from "./domain.js";
 import { openSqlite, type SqliteDatabase } from "./sqlite.js";
+
+export interface ExecutionHistoryFilter {
+  taskId?: string;
+  projectId?: string;
+  workspaceId?: string;
+  from?: string;
+  before?: string;
+  status?: Execution["status"];
+  snapshot?: number;
+}
 
 /** The daemon activation owns one store. Every multi-record mutation is a local SQLite transaction. */
 export class TaskStore {
@@ -34,6 +45,19 @@ export class TaskStore {
 
   listTasks(): Task[] {
     return this.db.prepare("SELECT body FROM tasks ORDER BY id").all().map((row) => decode<Task>(row));
+  }
+
+  attentionCount(): number {
+    // Use the same insertion order as executions(taskId, 1), not execution timestamps.
+    const count = this.db.prepare(`
+      SELECT count(*) AS count FROM tasks
+      WHERE json_extract(tasks.body, '$.archived') = 0 AND (
+        SELECT json_extract(executions.body, '$.status') FROM executions
+        WHERE executions.task_id = tasks.id ORDER BY executions.rowid DESC LIMIT 1
+      ) IN (${ATTENTION_STATUSES.map(() => "?").join(", ")})
+    `).get(...ATTENTION_STATUSES)?.["count"];
+    if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 0) throw new Error("Invalid scheduled task count");
+    return count;
   }
 
   task(id: string): Task {
@@ -105,6 +129,28 @@ export class TaskStore {
       ? this.db.prepare("SELECT body FROM executions ORDER BY rowid DESC LIMIT ? OFFSET ?").all(limit, offset)
       : this.db.prepare("SELECT body FROM executions WHERE task_id = ? ORDER BY rowid DESC LIMIT ? OFFSET ?").all(taskId, limit, offset);
     return rows.map(decodeExecution);
+  }
+
+  history(filter: ExecutionHistoryFilter, limit: number, offset: number): { rows: Execution[]; snapshot: number } {
+    // Pin the newest admissible row for this browsing session so new runs don't shift pages.
+    const snapshot = filter.snapshot ?? Number(this.db.prepare("SELECT coalesce(max(rowid), 0) AS newest FROM executions").get()?.["newest"]);
+    const conditions = ["rowid <= ?"];
+    const values: (string | number)[] = [snapshot];
+    const add = (condition: string, value: string | undefined) => {
+      if (value === undefined) return;
+      conditions.push(condition);
+      values.push(value);
+    };
+    add("task_id = ?", filter.taskId);
+    // Scope by the target recorded on each run, not the latest task revision.
+    add("json_extract(body, '$.task.projectId') = ?", filter.projectId);
+    add("json_extract(body, '$.task.workspaceId') = ?", filter.workspaceId);
+    add("json_extract(body, '$.createdAt') >= ?", filter.from);
+    add("json_extract(body, '$.createdAt') < ?", filter.before);
+    add("json_extract(body, '$.status') = ?", filter.status);
+    const rows = this.db.prepare(`SELECT body FROM executions WHERE ${conditions.join(" AND ")} ORDER BY rowid DESC LIMIT ? OFFSET ?`)
+      .all(...values, limit, offset);
+    return { rows: rows.map(decodeExecution), snapshot };
   }
 
   execution(id: string): Execution {
@@ -215,9 +261,9 @@ function decodeExecution(row: Record<string, unknown>): Execution {
   return { ...execution, notices: execution.notices ?? [] };
 }
 
-// eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters -- The store owns the versioned schema and all JSON writes; callers select the table record type.
+// oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- The store owns the versioned schema and all JSON writes; callers select the table record type.
 function decode<T>(row: Record<string, unknown>): T {
   if (typeof row["body"] !== "string") throw new Error("Invalid scheduled tasks database record");
-  // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- Only read plugin-owned records written by this schema version, not transport input.
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- Only read plugin-owned records written by this schema version, not transport input.
   return JSON.parse(row["body"]) as T;
 }

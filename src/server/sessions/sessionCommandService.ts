@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import type { ExtensionCommandContextActions } from "../../piSdk.js";
 import type { SessionUiEvent } from "../../shared/apiTypes.js";
+import { normalizeSessionDisplayName } from "../../shared/sessionDisplayName.js";
 import type { ClientCommandResult, ClientSession, ClientSessionTreeSnapshot } from "../types.js";
 import { isBuiltinCommand } from "./builtinCommands.js";
 
@@ -73,13 +74,13 @@ export interface ForkEntryOptions<TSession extends CommandSession = CommandSessi
 
 type RelatedSessionKind = "fork" | "copy";
 
-interface PendingCommandSelect {
+interface PendingCommandSelect<TSession> {
   sessionId: string;
-  command: "fork";
+  session: TSession;
 }
 
 export class SessionCommandService<TSession extends CommandSession = CommandSession> {
-  private readonly pendingSelects = new Map<string, PendingCommandSelect>();
+  private readonly pendingSelects = new Map<string, PendingCommandSelect<TSession>>();
 
   constructor(
     private readonly getActive: GetCommandActiveSession<TSession>,
@@ -88,6 +89,12 @@ export class SessionCommandService<TSession extends CommandSession = CommandSess
     private readonly lifecycle: SessionCommandLifecycle<TSession> = {},
     private readonly naming: SessionCommandNaming = {},
   ) {}
+
+  clearPendingSelections(session: TSession): void {
+    for (const [requestId, selection] of this.pendingSelects) {
+      if (selection.session === session) this.pendingSelects.delete(requestId);
+    }
+  }
 
   async run(sessionId: string, text: string): Promise<ClientCommandResult> {
     const active = await this.getActive(sessionId);
@@ -166,8 +173,10 @@ export class SessionCommandService<TSession extends CommandSession = CommandSess
     return { type: "done", message: "Session forked", presentation: { kind: "commandResult", feedback: { code: "forked" } }, session: clientSessionFromRuntime(active.runtime), ...promptDraft(result.selectedText) };
   }
 
-  private nameSession(active: CommandActiveSession<TSession>, name: string): ClientCommandResult {
-    if (name === "") return { type: "unsupported", message: "Usage: /name <session name>", presentation: { kind: "commandResult", feedback: { code: "nameUsage" } } };
+  private nameSession(active: CommandActiveSession<TSession>, rawName: string): ClientCommandResult {
+    // Shared with the rename route so `/name` and the dialog store identical labels.
+    const name = normalizeSessionDisplayName(rawName);
+    if (name === undefined) return { type: "unsupported", message: "Usage: /name <session name>", presentation: { kind: "commandResult", feedback: { code: "nameUsage" } } };
     active.runtime.session.setSessionName(name);
     this.publishSessionName(active.runtime.session);
     return { type: "done", message: `Session named: ${name}`, presentation: { kind: "commandResult", feedback: { code: "named", name } }, session: clientSessionFromRuntime(active.runtime) };
@@ -225,7 +234,7 @@ export class SessionCommandService<TSession extends CommandSession = CommandSess
     const messages = active.runtime.session.getUserMessagesForForking();
     if (!messages.length) return { type: "unsupported", message: "No user messages to fork from", presentation: { kind: "commandResult", feedback: { code: "forkEmpty" } } };
     const requestId = crypto.randomUUID();
-    this.pendingSelects.set(requestId, { sessionId: active.runtime.session.sessionId, command: "fork" });
+    this.pendingSelects.set(requestId, { sessionId: active.runtime.session.sessionId, session: active.runtime.session });
     return {
       type: "select",
       requestId,

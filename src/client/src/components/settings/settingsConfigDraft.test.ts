@@ -34,10 +34,10 @@ describe("settings config drafts", () => {
       hostAccessText: "example.local\n192.168.1.20",
     });
     expect(machineAccessDraftFromConfig(config)).toEqual({
-      installationName: "",
       allowedPathsText: "/tmp\n~/SDKs",
       uploadDefaultFolder: "manual/uploads",
       attachmentDefaultFolder: "saved/attachments",
+      defaultWorktreeFolder: "",
     });
     expect(gatewayServerDraftFromConfig({ allowedHosts: true }).hostAccessMode).toBe("");
     expect(gatewayServerConfigFromDraft(gatewayServerDraftFromConfig({ host: "gateway.local", allowedHosts: ["legacy.local"] }))).toEqual({ host: "gateway.local" });
@@ -85,7 +85,6 @@ describe("settings config drafts", () => {
 
   it("preserves installation identity when saving gateway fields", () => {
     expect(gatewayServerConfigFromDraft(gatewayServerDraftFromConfig({}), { installationName: "Studio" }).installationName).toBe("Studio");
-    expect(machineAccessDraftFromConfig({ installationName: "Studio" }).installationName).toBe("Studio");
   });
 
   it("preserves localization defaults when saving gateway fields", () => {
@@ -126,24 +125,23 @@ describe("settings config drafts", () => {
 
   it("builds selected-machine access/upload patches only from selected-machine-safe fields", () => {
     const patch = machineAccessConfigPatchFromDraft({
-      installationName: " Studio ",
       allowedPathsText: "/tmp\n~/SDKs\n",
       uploadDefaultFolder: " manual\\uploads/. ",
       attachmentDefaultFolder: " saved\\attachments/. ",
+      defaultWorktreeFolder: " /var/worktrees ",
     });
 
-    expect(Object.keys(patch)).toEqual(["installationName", "pathAccess", "uploads", "attachments"]);
+
     expect(patch).toEqual({
-      installationName: "Studio",
       pathAccess: { allowedPaths: ["/tmp", "~/SDKs"] },
       uploads: { defaultFolder: "manual/uploads" },
       attachments: { defaultFolder: "saved/attachments" },
+      defaultWorktreeFolder: "/var/worktrees",
     });
   });
 
   it("clears selected-machine access/upload settings with safe default patches", () => {
-    expect(machineAccessConfigPatchFromDraft({ installationName: "", allowedPathsText: "", uploadDefaultFolder: "", attachmentDefaultFolder: "" })).toEqual({
-      installationName: "",
+    expect(machineAccessConfigPatchFromDraft({ allowedPathsText: "", uploadDefaultFolder: "", attachmentDefaultFolder: "", defaultWorktreeFolder: "" })).toEqual({
       pathAccess: { allowedPaths: [] },
       uploads: {},
       attachments: {},
@@ -151,21 +149,21 @@ describe("settings config drafts", () => {
   });
 
   it("rejects invalid selected-machine upload default folders before saving", () => {
-    expect(() => machineAccessConfigPatchFromDraft({ installationName: "", allowedPathsText: "", uploadDefaultFolder: "/tmp/uploads", attachmentDefaultFolder: "" })).toThrow("Upload default folder must be workspace-relative.");
-    expect(() => machineAccessConfigPatchFromDraft({ installationName: "", allowedPathsText: "", uploadDefaultFolder: "../secret", attachmentDefaultFolder: "" })).toThrow("Upload default folder must not contain path traversal.");
+    expect(() => machineAccessConfigPatchFromDraft({ allowedPathsText: "", uploadDefaultFolder: "/tmp/uploads", attachmentDefaultFolder: "", defaultWorktreeFolder: "" })).toThrow("Upload default folder must be workspace-relative.");
+    expect(() => machineAccessConfigPatchFromDraft({ allowedPathsText: "", uploadDefaultFolder: "../secret", attachmentDefaultFolder: "", defaultWorktreeFolder: "" })).toThrow("Upload default folder must not contain path traversal.");
   });
 
   it("rejects invalid selected-machine attachment default folders before saving", () => {
-    expect(() => machineAccessConfigPatchFromDraft({ installationName: "", allowedPathsText: "", uploadDefaultFolder: "", attachmentDefaultFolder: "/tmp/attachments" })).toThrow("Attachment default folder must be workspace-relative.");
-    expect(() => machineAccessConfigPatchFromDraft({ installationName: "", allowedPathsText: "", uploadDefaultFolder: "", attachmentDefaultFolder: "../secret" })).toThrow("Attachment default folder must not contain path traversal.");
+    expect(() => machineAccessConfigPatchFromDraft({ allowedPathsText: "", uploadDefaultFolder: "", attachmentDefaultFolder: "/tmp/attachments", defaultWorktreeFolder: "" })).toThrow("Attachment default folder must be workspace-relative.");
+    expect(() => machineAccessConfigPatchFromDraft({ allowedPathsText: "", uploadDefaultFolder: "", attachmentDefaultFolder: "../secret", defaultWorktreeFolder: "" })).toThrow("Attachment default folder must not contain path traversal.");
   });
 
   it("rejects relative external paths before saving selected-machine access", () => {
     expect(() => machineAccessConfigPatchFromDraft({
-      installationName: "",
       allowedPathsText: "relative/path",
       uploadDefaultFolder: "",
       attachmentDefaultFolder: "",
+      defaultWorktreeFolder: "",
     })).toThrow("Allowed external paths must be absolute paths or start with ~");
   });
 });

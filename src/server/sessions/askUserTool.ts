@@ -1,6 +1,7 @@
 import { Type, type Static } from "pi-web-typebox";
 import { defineTool } from "../../piSdk.js";
 import {
+  ASK_USER_CONTEXT_MAX_LENGTH,
   ASK_USER_ID_MAX_LENGTH,
   ASK_USER_OPTION_LIMIT,
   ASK_USER_QUESTION_LIMIT,
@@ -51,6 +52,10 @@ const AskUserQuestionParams = Type.Object({
 });
 
 const AskUserParams = Type.Object({
+  context: Type.Optional(Type.String({
+    maxLength: ASK_USER_CONTEXT_MAX_LENGTH,
+    description: "Markdown shown above the questions: everything the user must review before answering, such as a full proposal, draft, or plan.",
+  })),
   questions: Type.Array(AskUserQuestionParams, {
     minItems: 1,
     maxItems: ASK_USER_QUESTION_LIMIT,
@@ -107,9 +112,9 @@ export function createAskUserToolDefinition(options: AskUserRequestOptions = {})
       "Answers return as a follow-up message identifying unanswered questions.",
     ],
     parameters: AskUserParams,
-    // eslint-disable-next-line @typescript-eslint/require-await -- Tool execution is promise-shaped; validation failures reject before a successful result exists.
+    // oxlint-disable-next-line typescript/require-await -- Tool execution is promise-shaped; validation failures reject before a successful result exists.
     async execute(_toolCallId, params) {
-      const ask = createAskUserRequest(params.questions.map(toQuestion), options);
+      const ask = createAskUserRequest({ questions: params.questions.map(toQuestion), context: params.context }, options);
       return {
         content: [{ type: "text", text: postedText(ask) }],
         details: { ask, interventionRequired: true },

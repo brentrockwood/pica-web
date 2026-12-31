@@ -4,12 +4,14 @@ installNativeDialogFake();
 
 import { render } from "lit";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { SessionInfo } from "../api";
+import type { Machine, SessionInfo, Workspace } from "../api";
 import { initialAppState, type AppState } from "../appState";
 import { AppShellController } from "../appShell/appShellController";
+import { SessionController } from "../controllers/sessionController";
 import { AuthDialog } from "./AuthDialog";
 import { ChatView } from "./ChatView";
 import { ModalSurface } from "./ModalSurface";
+import { NotificationArea } from "./NotificationArea";
 import { registerTransientPopup } from "./popupScope";
 import { PiWebApp } from "./PiWebApp";
 import { PromptEditor } from "./PromptEditor";
@@ -24,6 +26,7 @@ afterEach(() => {
   sessionStorage.clear();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe("PiWebApp global shortcut modality boundary", () => {
@@ -34,11 +37,76 @@ describe("PiWebApp global shortcut modality boundary", () => {
     const targetKeyDown = vi.fn();
     target.addEventListener("keydown", targetKeyDown);
 
-    const event = dispatchShortcutThroughApp(app, target);
+    const event = dispatchShortcutThroughApp(app, target, { key: "k", metaKey: true });
 
     expect(actionPaletteIsOpen(app)).toBe(true);
     expect(event.defaultPrevented).toBe(true);
     expect(targetKeyDown).not.toHaveBeenCalled();
+  });
+
+  it("restores the selected archived session with an assigned shortcut, but not a current session", async () => {
+    const app = new PiWebApp();
+    await waitForBuiltInPlugins(app);
+    Reflect.set(app, "shortcutConfig", { "core:session.restore": "mod+shift+r" });
+    const target = appendKeyTarget();
+    const press = () => dispatchShortcutThroughApp(app, target, { key: "R", ctrlKey: true, shiftKey: true });
+    const current: SessionInfo = { ...session("current"), persisted: true };
+    const archived: SessionInfo = { ...session("archived"), archived: true };
+    const sessions = [current, archived];
+    const restore = vi.spyOn(SessionController.prototype, "restoreSession").mockResolvedValue(undefined);
+
+    setAppState(app, { selectedSession: current, sessions });
+    expect(press().defaultPrevented).toBe(false);
+    expect(restore).not.toHaveBeenCalled();
+
+    setAppState(app, { selectedSession: archived, sessions });
+    expect(press().defaultPrevented).toBe(true);
+    await vi.waitFor(() => { expect(restore).toHaveBeenCalledExactlyOnceWith(archived); });
+  });
+
+  it.each([false, true])("archives only the selected session without confirmation when it has no unarchived descendants (archived child: %s)", async (hasArchivedChild) => {
+    const app = new PiWebApp();
+    await waitForBuiltInPlugins(app);
+    Reflect.set(app, "shortcutConfig", { "core:session.archive-with-descendants": "mod+shift+a" });
+    const target = appendKeyTarget();
+    const parent: SessionInfo = { ...session("parent"), persisted: true };
+    const archivedChild: SessionInfo = { ...session("child"), parentSessionPath: parent.path, archived: true };
+    const archive = vi.spyOn(SessionController.prototype, "archiveSession").mockResolvedValue();
+    const confirmArchive = vi.fn(() => false);
+    vi.stubGlobal("confirm", confirmArchive);
+
+    setAppState(app, { selectedSession: parent, sessions: hasArchivedChild ? [parent, archivedChild] : [parent] });
+    expect(dispatchShortcutThroughApp(app, target, { key: "A", ctrlKey: true, shiftKey: true }).defaultPrevented).toBe(true);
+    expect(archive).toHaveBeenCalledExactlyOnceWith(parent);
+    expect(confirmArchive).not.toHaveBeenCalled();
+  });
+
+  it("requires a persisted session and confirmation to archive unarchived descendants with the assigned shortcut", async () => {
+    const app = new PiWebApp();
+    await waitForBuiltInPlugins(app);
+    Reflect.set(app, "shortcutConfig", { "core:session.archive-with-descendants": "mod+shift+a" });
+    const target = appendKeyTarget();
+    const press = () => dispatchShortcutThroughApp(app, target, { key: "A", ctrlKey: true, shiftKey: true });
+    const parent: SessionInfo = { ...session("parent"), persisted: true };
+    const archivedChild: SessionInfo = { ...session("child"), parentSessionPath: parent.path, archived: true };
+    const grandchild: SessionInfo = { ...session("grandchild"), parentSessionPath: archivedChild.path, agentSubsession: true, persisted: true };
+    const sessions = [parent, archivedChild, grandchild];
+    const archive = vi.spyOn(SessionController.prototype, "archiveSessionWithDescendants").mockResolvedValue();
+    const confirmArchive = vi.fn(() => false);
+    vi.stubGlobal("confirm", confirmArchive);
+
+    setAppState(app, { selectedSession: { ...parent, persisted: false }, sessions });
+    expect(press().defaultPrevented).toBe(false);
+    expect(confirmArchive).not.toHaveBeenCalled();
+
+    setAppState(app, { selectedSession: parent, sessions });
+    expect(press().defaultPrevented).toBe(true);
+    expect(confirmArchive).toHaveBeenCalledOnce();
+    expect(archive).not.toHaveBeenCalled();
+
+    confirmArchive.mockReturnValue(true);
+    expect(press().defaultPrevented).toBe(true);
+    expect(archive).toHaveBeenCalledExactlyOnceWith(parent);
   });
 
   it("defers Escape to a popup even when an app action uses that shortcut", async () => {
@@ -107,6 +175,69 @@ describe("PiWebApp global shortcut modality boundary", () => {
     expect(targetKeyDown).toHaveBeenCalledOnce();
   });
 
+  it.each([
+    ["core:session.copy-id", "session / ?"],
+    ["core:session.copy-link", { machine: "remote / ?", session: "session / ?", view: "chat" }],
+    ["core:workspace.copy-id", "workspace-1"],
+    ["core:workspace.copy-path", "/repo/selected workspace"],
+  ] as const)("copies the selected value with %s only after a shortcut is assigned", async (id, expected) => {
+    vi.useFakeTimers();
+    const writeText = stubClipboard();
+    const app = new PiWebApp();
+    await waitForBuiltInPlugins(app);
+    const target = appendKeyTarget();
+    const press = () => dispatchShortcutThroughApp(app, target, { key: "B", ctrlKey: true, shiftKey: true });
+    Reflect.set(app, "shortcutConfig", { [id]: "mod+shift+b" });
+    expect(press().defaultPrevented).toBe(false);
+    expect(writeText).not.toHaveBeenCalled();
+
+    const selectedSession = { ...session("session / ?"), archived: true };
+    const selectedWorkspace: Workspace = { id: "workspace-1", projectId: "project-1", path: "/repo/selected workspace", label: "Selected workspace", isMain: true, effectiveConfig: {} };
+    const selectedMachine: Machine = { id: "remote / ?", kind: "remote", name: "Remote", createdAt: "now", updatedAt: "now" };
+    setAppState(app, { selectedMachine, selectedSession, selectedWorkspace, sessions: [session("other"), selectedSession] });
+    Reflect.set(app, "shortcutConfig", {});
+    expect(press().defaultPrevented).toBe(false);
+    expect(writeText).not.toHaveBeenCalled();
+    Reflect.set(app, "shortcutConfig", { [id]: "mod+shift+b" });
+    expect(press().defaultPrevented).toBe(true);
+    expect(writeText).toHaveBeenCalledOnce();
+    const [text] = requiredElement(writeText.mock.calls[0], "clipboard write");
+    if (typeof expected === "string") expect(text).toBe(expected);
+    else expect(Object.fromEntries(new URL(text).searchParams)).toEqual(expected);
+    await vi.advanceTimersByTimeAsync(0);
+    const area = renderCopyNotifications(app);
+    await area.updateComplete;
+    expect(area.shadowRoot?.querySelector(".notification-message")?.textContent).toBe("Copied");
+  });
+
+  it("does not copy links to unsaved sessions or IDs from pending creation", async () => {
+    const writeText = stubClipboard();
+    const app = new PiWebApp();
+    await waitForBuiltInPlugins(app);
+    const target = appendKeyTarget();
+    Reflect.set(app, "shortcutConfig", { "core:session.copy-link": "mod+shift+l", "core:session.copy-id": "mod+shift+i" });
+    setAppState(app, { selectedSession: { ...session("unsaved"), persisted: false } });
+    expect(dispatchShortcutThroughApp(app, target, { key: "L", ctrlKey: true, shiftKey: true }).defaultPrevented).toBe(false);
+    setAppState(app, { selectedSession: session("creating:pending") });
+    expect(dispatchShortcutThroughApp(app, target, { key: "I", ctrlKey: true, shiftKey: true }).defaultPrevented).toBe(false);
+    expect(writeText).not.toHaveBeenCalled();
+  });
+
+  it("reports a failed shortcut copy in the shared notification area", async () => {
+    vi.useFakeTimers();
+    const writeText = stubClipboard();
+    writeText.mockRejectedValue(new Error("Clipboard denied"));
+    const app = new PiWebApp();
+    await waitForBuiltInPlugins(app);
+    Reflect.set(app, "shortcutConfig", { "core:session.copy-id": "mod+shift+i" });
+    setAppState(app, { selectedSession: session("saved") });
+    dispatchShortcutThroughApp(app, appendKeyTarget(), { key: "I", ctrlKey: true, shiftKey: true });
+    await vi.advanceTimersByTimeAsync(0);
+    const area = renderCopyNotifications(app);
+    await area.updateComplete;
+    expect(area.shadowRoot?.querySelector(".notification-row.error .notification-message")?.textContent).toBe("Could not copy to the clipboard. Try again.");
+  });
+
   it("does not suppress shortcuts for session-scoped state that cannot render", async () => {
     const app = new PiWebApp();
     await waitForBuiltInPlugins(app);
@@ -131,80 +262,28 @@ describe("PiWebApp global shortcut modality boundary", () => {
     expect(appShouldAutoFocusPrompt(app)).toBe(false);
   });
 
-  it("does not turn focus restoration into navigation when Chat is hidden", async () => {
+  it("does not turn focus restoration into navigation when Chat is hidden", () => {
     const app = new PiWebApp();
     const shell: unknown = Reflect.get(app, "appShell");
     if (!(shell instanceof AppShellController)) throw new Error("Expected app shell");
     shell.isMobileNavigationLayout = true;
     shell.isDesktopSideBySideLayout = false;
     window.history.replaceState(null, "", "/app?view=navigation");
-    setAppState(app, { mainView: "navigation" });
+    const selectedSession = session("session-hidden-chat");
+    setAppState(app, { mainView: "navigation", selectedSession, sessions: [selectedSession] });
     const before = window.location.href;
-    const focusInput = vi.fn();
-    Object.defineProperty(app, "promptEditor", { configurable: true, value: { focusInput } });
-    Object.defineProperty(app, "updateComplete", { configurable: true, value: Promise.resolve(true) });
-    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => { callback(0); return 1; });
+    const focus = vi.spyOn(HTMLElement.prototype, "focus");
 
-    await focusChatComposer(app);
+    focusChatComposer(app);
 
     expect(window.location.href).toBe(before);
     expect(Reflect.get(app, "state")).toMatchObject({ mainView: "navigation" });
-    expect(focusInput).not.toHaveBeenCalled();
-  });
-
-  it("does not focus an editor that became hidden while restoration was pending", async () => {
-    const app = new PiWebApp();
-    const shell: unknown = Reflect.get(app, "appShell");
-    if (!(shell instanceof AppShellController)) throw new Error("Expected app shell");
-    shell.isMobileNavigationLayout = true;
-    shell.isDesktopSideBySideLayout = false;
-    setAppState(app, { mainView: "chat" });
-    const focusInput = vi.fn();
-    Object.defineProperty(app, "promptEditor", { configurable: true, value: { focusInput } });
-    Object.defineProperty(app, "updateComplete", { configurable: true, value: Promise.resolve(true) });
-    let frameCallback: FrameRequestCallback | undefined;
-    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => { frameCallback = callback; return 1; });
-    const focusing = focusChatComposer(app);
-    await vi.waitFor(() => { expect(frameCallback).toBeDefined(); });
-    setAppState(app, { mainView: "navigation" });
-    frameCallback?.(0);
-    await focusing;
-    expect(focusInput).not.toHaveBeenCalled();
-  });
-
-  it("rechecks rendered modality before a delayed prompt focus takes effect", async () => {
-    const app = new PiWebApp();
-    setAppState(app, { mainView: "chat" });
-    const focusInput = vi.fn();
-    Object.defineProperty(app, "promptEditor", { configurable: true, value: { focusInput } });
-    Object.defineProperty(app, "updateComplete", { configurable: true, value: Promise.resolve(true) });
-    let frameCallback: FrameRequestCallback | undefined;
-    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
-      frameCallback = callback;
-      return 1;
-    });
-
-    const focusing = focusChatComposer(app);
-    await vi.waitFor(() => { expect(frameCallback).toBeDefined(); });
-
-    const surface = new ModalSurface();
-    surface.initialFocus = "button";
-    surface.innerHTML = "<button>Surviving modal</button>";
-    document.body.append(surface);
-    await surface.updateComplete;
-    const modalButton = requiredElement(surface.querySelector<HTMLButtonElement>("button"), "surviving modal button");
-    expect(document.activeElement).toBe(modalButton);
-
-    frameCallback?.(performance.now());
-    await focusing;
-
-    expect(focusInput).not.toHaveBeenCalled();
-    expect(document.activeElement).toBe(modalButton);
+    expect(focus).not.toHaveBeenCalled();
   });
 });
 
 type AppKeyDownHandler = (event: KeyboardEvent) => void;
-type FocusChatComposer = (this: PiWebApp) => Promise<void>;
+type FocusChatComposer = (this: PiWebApp) => void;
 
 interface AutoFocusAppShell {
   shouldAutoFocusPrompt: () => boolean;
@@ -290,10 +369,21 @@ function renderApp(app: PiWebApp): HTMLDivElement {
   return container;
 }
 
-function focusChatComposer(app: PiWebApp): Promise<void> {
+function renderCopyNotifications(app: PiWebApp): NotificationArea {
+  const area = renderApp(app).querySelector("notification-area");
+  if (!(area instanceof NotificationArea)) throw new Error("Missing notification area");
+  return area;
+}
+
+function stubClipboard() {
+  vi.stubGlobal("isSecureContext", true);
+  return vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+}
+
+function focusChatComposer(app: PiWebApp): void {
   const method: unknown = Reflect.get(app, "focusChatComposer");
   if (!isFocusChatComposer(method)) throw new Error("PiWebApp prompt focus boundary was unavailable");
-  return Reflect.apply(method, app, []);
+  Reflect.apply(method, app, []);
 }
 
 function isFocusChatComposer(value: unknown): value is FocusChatComposer {

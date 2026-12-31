@@ -8,12 +8,16 @@ import { fileURLToPath } from "node:url";
 import { defaultPiWebConfigPath, defaultPiWebDataDir, examplePiWebConfig } from "./config.js";
 import { piWebDockerCommand, type PiWebDockerMode } from "./docker/piWebDockerCommandPlan.js";
 import { ownEnvironmentValue } from "./environment.js";
+import { lockedInstallationRoot } from "./lockedInstallation.js";
 import { PI_WEB_PI_PACKAGE_DIR_ENV, selectPiRuntimePackageDir, stablePiPackageSelection } from "./piRuntime.js";
 import { runPiWebUpdate } from "./piWebUpdate.js";
 import { runWorkspaceNotificationCli } from "./workspaceNotificationCli.js";
 import { runPluginRecoveryCli, type SessionDaemonRestartPlan } from "./pluginRecoveryCli.js";
+import { VERSION as PI_CODING_AGENT_VERSION } from "./piSdk.js";
 import {
+  installedSupportedPiMinimum,
   packageVersion,
+  piSupportCheckLines,
   printPiWebVersionReport,
   probeRunningComponentReady,
   runningComponentsReady,
@@ -208,32 +212,21 @@ function isLingerEnabled(): boolean | undefined {
   return undefined;
 }
 
-function parseInstallOptions(args: string[]): InstallOptions {
+function parseInstallOptions(args: readonly string[]): InstallOptions {
   const options: InstallOptions = { host: "127.0.0.1", port: "8504", mode: "production" };
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i];
     if (arg === undefined) continue;
-    if (arg === "--host") {
-      const value = args[i + 1];
-      if (value === undefined) throw new Error("--host requires a value");
-      options.host = value;
-      i += 1;
-    } else if (arg.startsWith("--host=")) {
-      options.host = arg.slice("--host=".length);
-    } else if (arg === "--port") {
-      const value = args[i + 1];
-      if (value === undefined) throw new Error("--port requires a value");
-      options.port = value;
-      i += 1;
-    } else if (arg.startsWith("--port=")) {
-      options.port = arg.slice("--port=".length);
-    } else if (arg === "--config") {
-      const value = args[i + 1];
-      if (value === undefined) throw new Error("--config requires a value");
-      options.config = value;
-      i += 1;
-    } else if (arg.startsWith("--config=")) {
-      options.config = arg.slice("--config=".length);
+    const equals = arg.indexOf("=");
+    const flag = equals < 0 ? arg : arg.slice(0, equals);
+    if (flag === "--host" || flag === "--port" || flag === "--config") {
+      const value = equals < 0 ? args[i + 1] : arg.slice(equals + 1);
+      if (value === undefined || value === "" || (equals < 0 && value !== "-" && value.startsWith("-"))) {
+        throw new Error(`${flag} requires a value`);
+      }
+      const key = flag === "--host" ? "host" : flag === "--port" ? "port" : "config";
+      options[key] = value;
+      if (equals < 0) i += 1;
     } else if (arg === "--dev") {
       options.mode = "dev";
     } else if (arg === "--user-systemd") {
@@ -629,21 +622,22 @@ function productionNativeServicePlanInput(
   shell: NativeServiceShell,
   environment: Readonly<Record<string, string>>,
 ): ProductionNativeServicePlanInput {
+  const locked = lockedInstallationRoot(packageRootPath());
+  const launcher = (name: "server" | "sessiond") => {
+    const bundledLauncherPath = locked === undefined
+      ? packageLauncherPath(name)
+      : join(locked, "current", "package", "dist", "bin", `pi-web-${name}.sh`);
+    // Never use a competing PATH installation for locked services. The
+    // launcher resolves the physical release before starting JS.
+    return { bundledLauncherPath, namedCommand: locked === undefined ? `pi-web-${name}` : bundledLauncherPath };
+  };
   return {
     backend,
     shell,
     environment,
     executables: {
-      sessiond: {
-        configuredCommand: configuredServiceCommand("PI_WEB_SESSIOND_EXEC"),
-        namedCommand: "pi-web-sessiond",
-        bundledLauncherPath: packageLauncherPath("sessiond"),
-      },
-      web: {
-        configuredCommand: configuredServiceCommand("PI_WEB_SERVER_EXEC"),
-        namedCommand: "pi-web-server",
-        bundledLauncherPath: packageLauncherPath("server"),
-      },
+      sessiond: { configuredCommand: configuredServiceCommand("PI_WEB_SESSIOND_EXEC"), ...launcher("sessiond") },
+      web: { configuredCommand: configuredServiceCommand("PI_WEB_SERVER_EXEC"), ...launcher("server") },
     },
   };
 }
@@ -721,9 +715,8 @@ async function describeServicePiSelection(environment: Readonly<Record<string, s
     : `Pi: ${PI_WEB_PI_PACKAGE_DIR_ENV}=${kept} (currently ${selected}; each service start reads it again)`;
 }
 
-async function install(args: string[]): Promise<void> {
+async function install(options: InstallOptions): Promise<void> {
   const backend = requireServiceBackend("pi-web install");
-  const options = parseInstallOptions(args);
   const devRoot = options.mode === "dev" ? devRootPath() : undefined;
   if (devRoot !== undefined) validateDevCheckout(devRoot);
   const configPath = installConfigPath(options);
@@ -1323,6 +1316,9 @@ async function doctor(context: ReadinessDoctorCommandContext): Promise<void> {
     console.log("  Run `pi-web restart`, then check `pi-web status`.");
   }
 
+  console.log("\nPi support:");
+  for (const line of piSupportCheckLines(runningVersionInfo, PI_CODING_AGENT_VERSION, installedSupportedPiMinimum())) console.log(line);
+
   console.log("\nGeneral login-shell readiness (separate from native-service requirements):");
   const generalReadinessOk = runChecks(generalDoctorChecks());
   printOptionalDoctorChecks();
@@ -1397,28 +1393,61 @@ Usage:
   pi-web update [--yes] [--force]
   pi-web version [--check]
 
-Recommended install:
-  npm install -g @jmfederico/pi-web --allow-scripts=node-pty
-  pi-web install
+Recommended locked install and global npm alternative:
+  https://pi-web.dev/install
+
+Locked updates do not restart services. Run pi-web restart from a host terminal
+when it is safe to interrupt active sessions and terminals.
 
 Development service install from a checkout:
   pi-web install --dev
 `);
 }
 
-async function main(): Promise<void> {
-  const [command = "help", ...args] = process.argv.slice(2);
-  if (command === "install") await install(args);
-  else if (command === "uninstall") await uninstall();
-  else if (command === "update") await runPiWebUpdate(args);
+const NO_ARGUMENT_COMMANDS = new Set([
+  "uninstall", "start", "stop", "restart", "status", "logs", "doctor", "help", "--help", "-h", "--version", "-v",
+]);
+
+function isHelpFlag(arg: string | undefined): boolean {
+  return arg === "--help" || arg === "-h";
+}
+
+const cliActions = {
+  help,
+  install,
+  uninstall,
+  update: runPiWebUpdate,
+  readiness: (command: ReadinessCliCommand, options: PiWebVersionReportOptions) =>
+    runReadinessCliCommand(command, readinessCliCommandDependencies(options)),
+  serviceAction,
+  logs,
+  plugins: (args: readonly string[]) => { runPluginRecoveryCli(args, { restartPlan: sessionDaemonRestartPlan }); },
+  workspaces: runWorkspaceNotificationCli,
+  packageVersion: () => { console.log(packageVersion()); },
+};
+
+export async function runCli(argv: readonly string[], actions: typeof cliActions): Promise<void> {
+  const [command = "help", ...args] = argv;
+  const noArguments = NO_ARGUMENT_COMMANDS.has(command);
+  if (args.length === 1 && isHelpFlag(args[0]) && (noArguments || command === "install" || command === "version")) {
+    actions.help();
+    return;
+  }
+  if (noArguments && args.length > 0) {
+    const unexpected = args.find((arg) => !isHelpFlag(arg)) ?? args[0];
+    throw new Error(`Unexpected argument for pi-web ${command}: ${JSON.stringify(unexpected)}. Run pi-web --help for usage.`);
+  }
+  if (command === "install") await actions.install(parseInstallOptions(args));
+  else if (command === "uninstall") await actions.uninstall();
+  else if (command === "update") await actions.update(args);
   else if (command === "start" || command === "restart" || command === "doctor" || command === "version") {
-    await runReadinessCliCommand(command, readinessCliCommandDependencies(command === "version" ? parseVersionOptions(args) : {}));
-  } else if (command === "stop" || command === "status") await serviceAction(command);
-  else if (command === "logs") logs();
-  else if (command === "plugins") runPluginRecoveryCli(args, { restartPlan: (context) => sessionDaemonRestartPlan(context) });
-  else if (command === "workspaces") await runWorkspaceNotificationCli(args);
-  else if (command === "--version" || command === "-v") console.log(packageVersion());
-  else if (command === "help" || command === "--help" || command === "-h") help();
+    await actions.readiness(command, command === "version" ? parseVersionOptions(args) : {});
+  } else if (command === "stop" || command === "status") await actions.serviceAction(command);
+  else if (command === "logs") actions.logs();
+  else if (command === "plugins") actions.plugins(args);
+  else if (command === "workspaces") await actions.workspaces(args);
+  else if (command === "--version" || command === "-v") actions.packageVersion();
+  else if (command === "help" || isHelpFlag(command)) actions.help();
   else throw new Error(`Unknown command: ${command}`);
 }
 
@@ -1433,7 +1462,7 @@ export function isCliEntrypoint(entrypoint: string | undefined = process.argv[1]
 }
 
 if (isCliEntrypoint()) {
-  main().catch((error: unknown) => {
+  runCli(process.argv.slice(2), cliActions).catch((error: unknown) => {
     console.error(error instanceof Error ? error.message : String(error));
     process.exit(1);
   });

@@ -13,12 +13,15 @@ export interface PiWebConfigService {
 
 export const SELECTED_MACHINE_CONFIG_KEYS = [
   "installationName",
+  "logLevel",
+  "httpAccessLog",
   "plugins",
   "pathAccess",
   "basePaths",
   "uploads",
   "attachments",
   "maxUploadBytes",
+  "defaultWorktreeFolder",
   "spawnSessions",
   "sessionMessages",
   "crossProjectSessionMessages",
@@ -26,6 +29,7 @@ export const SELECTED_MACHINE_CONFIG_KEYS = [
   "askUser",
   "environmentFacts",
   "extensionDialogsTimeoutMs",
+  "sessionIdleEvictionMs",
   "sessionArchive",
   "agent",
 ] as const satisfies readonly (keyof PiWebConfigValues)[];

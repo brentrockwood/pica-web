@@ -40,15 +40,35 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Build and verify the locked runtime manifest
+        run: node scripts/build-locked-runtime.mjs
+
       - name: Check delivery artifacts
         run: npm run check:artifacts
 
-      - name: Smoke test npm 12 global package install
-        run: npm run smoke:package-install
+      - name: Pack the release candidate
+        id: package
+        run: |
+          dir=$(mktemp -d)
+          npm pack --ignore-scripts --pack-destination "$dir"
+          set -- "$dir"/*.tgz
+          test "$#" -eq 1
+          test -f "$1"
+          echo "tarball=$1" >> "$GITHUB_OUTPUT"
+
+      - name: Smoke test npm global and locked package installs
+        env:
+          PI_WEB_SMOKE_TARBALL: ${{ steps.package.outputs.tarball }}
+        run: |
+          npm run smoke:package-install
+          npm run smoke:package-install -- --locked-release
 
       - name: Smoke test Bun without Node
+        env:
+          PI_WEB_SMOKE_TARBALL: ${{ steps.package.outputs.tarball }}
         run: |
           docker run --rm --init --user root -v "$PWD:/code:ro" -w /code \
+            -v "$PI_WEB_SMOKE_TARBALL:/release.tgz:ro" -e PI_WEB_SMOKE_TARBALL=/release.tgz \
             -e PI_WEB_SMOKE_PREFERENCE=auto -e PI_WEB_SMOKE_NODE_ABSENT=1 \
             oven/bun:1.4.3 bash -lc '
               apt-get update && apt-get install -y --no-install-recommends git ca-certificates &&
@@ -56,8 +76,9 @@ jobs:
             '
 
       - name: Publish
-        # Verify/build already ran above; publish the exact artifacts checked here.
-        run: npm publish --access public --provenance --ignore-scripts
+        env:
+          PI_WEB_SMOKE_TARBALL: ${{ steps.package.outputs.tarball }}
+        run: npm publish "$PI_WEB_SMOKE_TARBALL" --access public --provenance --ignore-scripts
 
   deploy-docs:
     name: Deploy stable docs to pi-web.dev
@@ -74,11 +95,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v5
 
+      # Run the pinned Wrangler directly. wrangler-action's install probe logs a
+      # spurious npm error and installs every project dependency to get Wrangler.
+      # Keep the version in sync with docs-dev.yml and docs-hotfix.yml.
       - name: Deploy stable docs worker
-        uses: cloudflare/wrangler-action@v3
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-          # Keep in sync with docs-dev.yml so both sites deploy with the same wrangler.
-          wranglerVersion: "4.119.0"
-          command: deploy --config docs/wrangler.jsonc
+        run: npx --yes wrangler@4.119.0 deploy --config docs/wrangler.jsonc
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
