@@ -82,7 +82,7 @@ The runner gives tests temporary HOME, Pi agent/MCP configuration, PI WEB state/
 
 A full release integration spans many boundaries, so use all four verification stages above here; they cover the same checks as `npm run verify`, with isolated test configuration. During conflict resolution, use focused tests first. See [development checks](development-checks.md) for browser prerequisites, installed-package smoke triggers, and platform coverage. Run the package-install smoke check when the integration changes those installed boundaries; it requires registry access and is not a live service test.
 
-The browser runner forwards Playwright arguments (for example `--project=firefox`). On macOS it supplies a disposable `CFFIXED_USER_HOME` so Firefox can initialize without accessing the real user's protected Firefox data. It removes only that temporary home's macOS deny-delete ACLs during cleanup; no real-home permissions change. Other platforms use the normal browser environment. Browser binaries must already be installed; the wrapper does not download them.
+The browser runner forwards Playwright arguments. Use `--project=chromium` for desktop or `--project=touch` for mobile. On macOS the runner supplies a disposable `CFFIXED_USER_HOME`. It removes only that temporary home's macOS deny-delete ACLs during cleanup; no real-home permissions change. Other platforms use the normal browser environment. Browser binaries must already be installed; the wrapper does not download them.
 
 Report failures, skipped checks, and dependency audit warnings explicitly. Do not run `npm audit fix --force` as part of an upstream merge. Review security updates separately rather than silently changing the selected release's dependency graph.
 
