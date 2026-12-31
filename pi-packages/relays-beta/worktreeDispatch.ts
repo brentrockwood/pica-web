@@ -109,7 +109,8 @@ export function requireWorktreeApproval(branch: Branch, plan: DispatchPlan): voi
     }
     if (entry.type !== "message") continue;
     const message = entry.message;
-    if (message.role === "user") break;
+    // A failed attempt can leave the draft intact and the worktree partially created.
+    if (message.role === "user" || (message.role === "toolResult" && message.toolName === "dispatch_relay_worktree")) break;
     if (message.role !== "toolResult" || message.toolName !== "ask_user" || message.isError) continue;
     const ask = record(record(message.details)?.["ask"]);
     const questions = ask?.["questions"];

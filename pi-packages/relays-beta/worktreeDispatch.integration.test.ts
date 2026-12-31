@@ -23,6 +23,7 @@ import { createExtensionSessionMetadata, readSessionUiMetadata, SESSION_UI_METAD
 import type { WorkspaceListing } from "../../src/server/types.js";
 import beta from "./extensions/index.js";
 import { checkPacket } from "./packet.js";
+import { planRelayWorktree, requireWorktreeApproval } from "./worktreeDispatch.js";
 import { relayNameFromSession } from "./browser/sessionLink.js";
 
 const exec = promisify(execFile);
@@ -282,6 +283,10 @@ it.each(["approved", "revise", "cancel", "skipped", "unanswered", "prose", "edit
       if (scenario === "existing packet") {
         expect(await readFile(join(destinationPacket, "existing.md"), "utf8")).toBe("Tracked in the base");
         expect(await readFile(join(packet, "existing.md"), "utf8")).toBe("Source copy");
+        // The draft is still present and unchanged, but the failed attempt used its approval.
+        const retry = await planRelayWorktree((path, args) => git(path, ...args), cwd, name);
+        expect(retry.form.context).toBe(form.context);
+        expect(() => requireWorktreeApproval(origin.sessionManager.getBranch(), retry)).toThrow("Dispatch requires");
       } else {
         await expect(realpath(target)).rejects.toMatchObject({ code: "ENOENT" });
       }
