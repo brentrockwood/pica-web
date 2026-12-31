@@ -7,6 +7,12 @@ export type KnownPiPackage = KnownAutoInstallablePiPackage;
 export const KNOWN_PI_PACKAGES: readonly KnownPiPackage[] = [
   ...KNOWN_AUTO_INSTALLABLE_PI_PACKAGES,
   {
+    id: "@jmfederico/pi-web-private-input",
+    label: "Private input",
+    description: "Save a secret to a new file without including its value in the conversation. Disabled by default.",
+    shippedPathSegments: ["dist", "pi-packages", "private-input"],
+  },
+  {
     id: "@jmfederico/pi-relay-beta",
     label: "Single-session Relay (beta)",
     description: "Browse Relay charters and status, and continue across fresh contexts in one conversation. Remove the older Relays package before installing: both provide /relay and /relay-worktree.",

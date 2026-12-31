@@ -583,7 +583,7 @@ The **PI WEB** switch on a package turns its web plugin on or off. A package wit
 
 Choose **Check for updates** to ask Pi to look for updates without installing anything. This action appears when the selected machine has user-scope packages, and Settings shows confirmed updates for those packages only. Pi may skip sources it can’t check; no confirmed updates does not mean every package is current. To update a user-scope package manually, select its row and choose **Update**. Update project-scope packages from the project folder using Pi’s package manager.
 
-Relays, Workflows, Session naming, MCP manager, and Private input ship with PI WEB and are automatically provisioned once per agent profile. At session-daemon startup, configured copies follow the running PI WEB installation while preserving resource filters. Once provisioning is recorded, removing a package through **Settings → Packages**, `pi remove`, or manual removal from Pi's package settings keeps it absent across daemon restarts. Reinstall explicitly from **Settings → Packages** if you change your mind; reinstalling does not reset the provisioning record.
+Relays, Workflows, Session naming, and MCP manager ship with PI WEB and are automatically provisioned once per agent profile. At session-daemon startup, configured copies follow the running PI WEB installation while preserving resource filters. Once provisioning is recorded, removing a package through **Settings → Packages**, `pi remove`, or manual removal from Pi's package settings keeps it absent across daemon restarts. Reinstall explicitly from **Settings → Packages** if you change your mind; reinstalling does not reset the provisioning record.
 
 ### One-time package provisioning
 
@@ -662,7 +662,7 @@ Keep gateways and targets compatible. During this plugin API transition, upgrade
 - **Workspace Tasks** turns project commands into runnable buttons.
 - **Single-session Relay (beta)** keeps all Relay legs in one conversation while giving each leg a fresh context. See [installation and worktree dispatch](#single-session-relay-beta).
 - **Scheduled agent tasks (beta)** is an optional, disabled-by-default package for agent-managed schedules and a read-only **Scheduled tasks** dashboard. See [installation, timezone settings, and execution behavior](scheduled-tasks.md).
-- **Private input** is enabled by default. It lets an agent request a secret through an inline form so you can save it to a new file without including its value in the conversation. See [settings, use, recovery, and privacy boundaries](private-input.md).
+- **Private input** is optional and disabled by default. It lets an agent request a secret through an inline form so you can save it to a new file without including its value in the conversation. See [settings, use, recovery, and privacy boundaries](private-input.md).
 - **Spanish / Español** and **Swedish / Svenska** are optional interface language packs, included but disabled by default. See [Language packs](#language-packs) to enable them.
 
 ### Single-session Relay beta
