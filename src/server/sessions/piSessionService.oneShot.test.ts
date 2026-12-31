@@ -470,7 +470,7 @@ describe("PiSessionService one-shot runtime release", () => {
   beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }); });
   afterEach(() => { vi.useRealTimers(); });
 
-  function fixture(options: { archive?: () => Promise<{ sessionId: string; cwd: string; archivedAt: string }> } = {}) {
+  function fixture(options: { archive?: () => Promise<{ sessionId: string; cwd: string; archivedAt: string }>; graceMs?: number; now?: () => Date } = {}) {
     const prompt = deferred();
     const manager = SessionManager.inMemory(cwd, { id: ref.id });
     const fake = fakeRuntime(ref.id, { sessionManager: manager, prompt: () => prompt.promise });
@@ -482,6 +482,7 @@ describe("PiSessionService one-shot runtime release", () => {
       sessionManager: sessionGateway([sessionRecord(ref.id, cwd)]),
       archiveStore: { ...emptyArchiveStore(), ...(options.archive === undefined ? {} : { archive: options.archive }) },
       pendingExtensionDialogStore: dialogs, unreadStore, heartbeatIntervalMs: 60_000,
+      oneShotReleaseGraceMs: options.graceMs ?? 0, ...(options.now === undefined ? {} : { now: options.now }),
     });
     // Emulate the SDK's run: streaming publishes the unread activity latch;
     // settlement marks the completion unread before the prompt promise returns.
@@ -513,6 +514,25 @@ describe("PiSessionService one-shot runtime release", () => {
       expect(listed.map((session) => session.id)).toEqual([ref.id]);
       expect(listed[0]?.archived).not.toBe(true);
       expect(f.hub.globalEvents.filter((event) => event.type === "session.created")).toHaveLength(1);
+    } finally { f.prompt.resolve(); await f.service.dispose(); }
+  });
+
+  it("stays hosted for the idle grace period after the initial turn so the caller can still connect", async () => {
+    let clock = Date.parse("2026-01-01T00:00:00Z");
+    const f = fixture({ graceMs: 1_000, now: () => new Date(clock) });
+    try {
+      const run = await f.service.startOneShotRun(cwd, "Scheduled work", new AbortController().signal);
+      f.runInitialTurn();
+      f.prompt.resolve();
+      await run.completion;
+      await vi.advanceTimersByTimeAsync(10);
+      expect(f.service.activeCount()).toBe(1);
+      expect(f.fake.calls.dispose).toBe(0);
+
+      clock += 1_000;
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(f.service.activeCount()).toBe(0);
+      await vi.waitFor(() => { expect(f.fake.calls.dispose).toBe(1); });
     } finally { f.prompt.resolve(); await f.service.dispose(); }
   });
 

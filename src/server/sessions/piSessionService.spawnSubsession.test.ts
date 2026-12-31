@@ -12,10 +12,10 @@ describe("PiSessionService", () => {
   describe("spawnSubsession", () => {
     afterEach(() => { vi.useRealTimers(); });
 
-    function subsessionService(decision: SpawnTargetDecision, heartbeatIntervalMs = 60_000, childIds = ["child-1"]) {
+    function subsessionService(decision: SpawnTargetDecision, heartbeatIntervalMs = 60_000, childIds = ["child-1"], options: { subsessionIdleReleaseMs?: number; childFileDirectory?: string } = {}) {
       const parent = fakeRuntime("parent-1", { sessionFile: "/tmp/parent-1.jsonl" });
       const children = childIds.map((childId) => fakeRuntime(childId, {
-        sessionFile: `/tmp/${childId}.jsonl`,
+        sessionFile: join(options.childFileDirectory ?? "/tmp", `${childId}.jsonl`),
         sessionManager: fakeSessionManager("/workspace"),
       }));
       const child = children[0];
@@ -49,6 +49,7 @@ describe("PiSessionService", () => {
         archiveStore,
         spawnTargets: { resolveSpawnTarget: () => Promise.resolve(decision) },
         heartbeatIntervalMs,
+        ...(options.subsessionIdleReleaseMs === undefined ? {} : { subsessionIdleReleaseMs: options.subsessionIdleReleaseMs }),
       });
       return { parent, child, children, service, events };
     }
@@ -1128,6 +1129,69 @@ describe("PiSessionService", () => {
       expect(parent.calls.sendCustomMessage[0]?.options).toEqual({ triggerTurn: true });
       expect(parent.calls.prompt).toHaveLength(0); // not a user-authored message
       await service.dispose();
+    });
+
+    describe("idle runtime release", () => {
+      let directory: string;
+      afterEach(async () => { await rm(directory, { recursive: true, force: true }); });
+
+      async function finishedChild(options: { persisted?: boolean } = {}) {
+        directory = await mkdtemp(join(tmpdir(), "pi-web-subsession-release-"));
+        const fixture = subsessionService({ allowed: true, cwd: "/workspace" }, 5, ["child-1"], { subsessionIdleReleaseMs: 40, childFileDirectory: directory });
+        if (options.persisted !== false) await writeFile(join(directory, "child-1.jsonl"), "");
+        await fixture.service.start("/workspace");
+        await fixture.service.spawnSubsession({ spawningCwd: "/workspace", parentSessionId: "parent-1", parentSessionFile: "/tmp/parent-1.jsonl", prompt: "go" });
+        fixture.child.emit({ type: "message_start", message: { role: "user" } }); // the spawn prompt
+        return fixture;
+      }
+      function runTurn(child: ReturnType<typeof fakeRuntime>) {
+        child.session.isStreaming = true;
+        child.emit({ type: "agent_start" });
+        child.session.isStreaming = false;
+        child.emit({ type: "agent_settled" });
+      }
+      const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+      it("releases a finished child's runtime after the idle grace period and leaves the parent hosted", async () => {
+        const { parent, child, service } = await finishedChild();
+        runTurn(child);
+        await vi.waitFor(() => { expect(parent.calls.sendCustomMessage).toHaveLength(1); });
+        await vi.waitFor(() => { expect(child.calls.dispose).toBe(1); });
+        expect(service.activeCount()).toBe(1);
+        expect(parent.calls.dispose).toBe(0);
+        await expect(service.listSubsessions("parent-1")).resolves.toMatchObject([{ sessionId: "child-1" }]);
+        await service.dispose();
+      });
+
+      it("keeps a working child hosted and restarts the grace period when it settles", async () => {
+        const { child, service } = await finishedChild();
+        child.session.isStreaming = true;
+        child.emit({ type: "agent_start" });
+        await pause(120);
+        expect(child.calls.dispose).toBe(0);
+        child.session.isStreaming = false;
+        child.emit({ type: "agent_settled" });
+        await vi.waitFor(() => { expect(child.calls.dispose).toBe(1); });
+        await service.dispose();
+      });
+
+      it("keeps a child hosted after a person types into it", async () => {
+        const { child, service } = await finishedChild();
+        child.emit({ type: "message_start", message: { role: "user" } }); // a person follows up
+        runTurn(child);
+        await pause(120);
+        expect(child.calls.dispose).toBe(0);
+        expect(service.activeCount()).toBe(2);
+        await service.dispose();
+      });
+
+      it("keeps a child hosted when its transcript is not on disk to reopen", async () => {
+        const { child, service } = await finishedChild({ persisted: false });
+        runTurn(child);
+        await pause(120);
+        expect(child.calls.dispose).toBe(0);
+        await service.dispose();
+      });
     });
 
     it("omits oversized output from the completion notice while keeping it available for inspection", async () => {

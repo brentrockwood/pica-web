@@ -492,7 +492,7 @@ The host PI sessions capability's `run()` accepts optional `model` (an exact `pr
 
 **The conversation belongs to the user once it is published.** Finishing the initial task, closing the browser, or disposing the initiating plugin does not discard it or stop later user work. Users can continue it like any other conversation.
 
-A `run()` conversation is hosted for its initial turn only. When `completion` settles and the conversation is idle, the host releases its runtime and the MCP servers that runtime started, as a user stop would; the transcript and its unread completion remain listed and reopen on demand. A `create()` conversation keeps normal hosting for its companion extension.
+A `run()` conversation is hosted for its initial turn and a one-minute idle grace period after it, so a caller can still open a messaging connection right after `run()` returns or `completion` settles. Once `completion` has settled and the conversation has stayed idle for that period, the host releases its runtime and the MCP servers that runtime started, as a user stop would; the transcript and its unread completion remain listed and reopen on demand. A `create()` conversation keeps normal hosting for its companion extension.
 
 A messaging connection targets a session already hosted on that machine; it does not open saved sessions automatically. Sending a message is not proof that a companion is installed or that its work succeeded. Integrations must report their own progress and results. Connections have no startup-message replay, and closing a connection does not stop agent work.
 
