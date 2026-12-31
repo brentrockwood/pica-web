@@ -492,7 +492,7 @@ The host PI sessions capability's `run()` accepts optional `model` (an exact `pr
 
 **The conversation belongs to the user once it is published.** Finishing the initial task, closing the browser, or disposing the initiating plugin does not discard it or stop later user work. Users can continue it like any other conversation.
 
-A `run()` conversation is hosted for its initial turn and a one-minute idle grace period after it, so a caller can still open a messaging connection right after `run()` returns or `completion` settles. Once `completion` has settled and the conversation has stayed idle for that period, the host releases its runtime and the MCP servers that runtime started, as a user stop would; the transcript and its unread completion remain listed and reopen on demand. A `create()` conversation keeps normal hosting for its companion extension.
+A `run()` conversation is hosted for its initial turn and a one-minute idle grace period after it, so a caller can still open a messaging connection right after `run()` returns or `completion` settles. Once `completion` has settled and the conversation has stayed idle for that period, the host can release its runtime and the MCP servers it started, subject to the [idle eviction safeguards](config.md#idle-session-runtime-eviction); the transcript and its unread completion remain listed and reopen on demand. A `create()` conversation keeps normal hosting for its companion extension.
 
 A messaging connection targets a session already hosted on that machine; it does not open saved sessions automatically. Sending a message is not proof that a companion is installed or that its work succeeded. Integrations must report their own progress and results. Connections have no startup-message replay, and closing a connection does not stop agent work.
 
@@ -547,7 +547,7 @@ Outside a supporting PI WEB host, discovery throws rather than falling back to H
 
 ### Deferring idle session eviction
 
-With [idle runtime eviction](https://pi-web.dev/config#idle-session-runtime-eviction) enabled, a Pi extension can keep its session hosted while it has unfinished background work. Subscribe to `pi-web:session-before-idle-eviction` on `pi.events`. Server plugins already connected to that session's event bus can use the same event.
+A Pi extension can defer [idle runtime eviction](config.md#idle-session-runtime-eviction) while it has unfinished background work. This also applies to one-shot runs and tracked subsessions when interactive eviction is disabled. Subscribe to `pi-web:session-before-idle-eviction` on `pi.events`. Server plugins already connected to that session's event bus can use the same event.
 
 The event carries `{ idleMs: number, veto: () => void }`. Call `veto()` synchronously if the session needs to stay hosted. The daemon does not await listeners; make the decision from state you already have, before any `await`. A veto skips only the current attempt. The daemon checks again on its next sweep without resetting idle time. Use `session_shutdown` for cleanup; this event is not sent for manual closes, archives, or daemon shutdown.
 

@@ -467,10 +467,10 @@ describe("PiSessionService host-owned one-shot runs", () => {
 describe("PiSessionService one-shot runtime release", () => {
   const cwd = resolve("/workspace");
   const ref = { id: "session-1", cwd };
-  beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }); });
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "performance"] }); });
   afterEach(() => { vi.useRealTimers(); });
 
-  function fixture(options: { archive?: () => Promise<{ sessionId: string; cwd: string; archivedAt: string }>; graceMs?: number; now?: () => Date } = {}) {
+  function fixture(options: { archive?: () => Promise<{ sessionId: string; cwd: string; archivedAt: string }>; graceMs?: number } = {}) {
     const prompt = deferred();
     const manager = SessionManager.inMemory(cwd, { id: ref.id });
     const fake = fakeRuntime(ref.id, { sessionManager: manager, prompt: () => prompt.promise });
@@ -481,8 +481,8 @@ describe("PiSessionService one-shot runtime release", () => {
       agentDir: TEST_AGENT_DIR, modelRuntime: testModelRuntime, createAgentRuntime: runtimeCreator(fake.runtime),
       sessionManager: sessionGateway([sessionRecord(ref.id, cwd)]),
       archiveStore: { ...emptyArchiveStore(), ...(options.archive === undefined ? {} : { archive: options.archive }) },
-      pendingExtensionDialogStore: dialogs, unreadStore, heartbeatIntervalMs: 60_000,
-      oneShotReleaseGraceMs: options.graceMs ?? 0, ...(options.now === undefined ? {} : { now: options.now }),
+      pendingExtensionDialogStore: dialogs, unreadStore, heartbeatIntervalMs: 10,
+      oneShotReleaseGraceMs: options.graceMs ?? 0,
     });
     // Emulate the SDK's run: streaming publishes the unread activity latch;
     // settlement marks the completion unread before the prompt promise returns.
@@ -501,12 +501,12 @@ describe("PiSessionService one-shot runtime release", () => {
     try {
       const run = await f.service.startOneShotRun(cwd, "Scheduled work", new AbortController().signal);
       f.runInitialTurn();
-      await vi.runOnlyPendingTimersAsync();
+      await vi.advanceTimersByTimeAsync(10);
       // The host prompt receipt is still held: settlement alone must not release.
       expect(f.service.activeCount()).toBe(1);
       f.prompt.resolve();
       await run.completion;
-      await vi.runOnlyPendingTimersAsync();
+      await vi.advanceTimersByTimeAsync(10);
       expect(f.service.activeCount()).toBe(0);
       await vi.waitFor(() => { expect(f.fake.calls.dispose).toBe(1); });
       expect((await f.service.unreadCatalog()).sessions).toMatchObject([{ sessionId: ref.id, cwd }]);
@@ -517,9 +517,24 @@ describe("PiSessionService one-shot runtime release", () => {
     } finally { f.prompt.resolve(); await f.service.dispose(); }
   });
 
+  it("keeps a viewed run hosted and retries after the viewer disconnects", async () => {
+    const f = fixture();
+    const viewed = vi.spyOn(f.hub, "hasSessionSubscribers").mockReturnValue(true);
+    try {
+      const run = await f.service.startOneShotRun(cwd, "Scheduled work", new AbortController().signal);
+      f.runInitialTurn();
+      f.prompt.resolve();
+      await run.completion;
+      await vi.advanceTimersByTimeAsync(20);
+      expect(f.service.activeCount()).toBe(1);
+      viewed.mockReturnValue(false);
+      await vi.advanceTimersByTimeAsync(20);
+      expect(f.service.activeCount()).toBe(0);
+    } finally { f.prompt.resolve(); await f.service.dispose(); }
+  });
+
   it("stays hosted for the idle grace period after the initial turn so the caller can still connect", async () => {
-    let clock = Date.parse("2026-01-01T00:00:00Z");
-    const f = fixture({ graceMs: 1_000, now: () => new Date(clock) });
+    const f = fixture({ graceMs: 1_000 });
     try {
       const run = await f.service.startOneShotRun(cwd, "Scheduled work", new AbortController().signal);
       f.runInitialTurn();
@@ -529,7 +544,6 @@ describe("PiSessionService one-shot runtime release", () => {
       expect(f.service.activeCount()).toBe(1);
       expect(f.fake.calls.dispose).toBe(0);
 
-      clock += 1_000;
       await vi.advanceTimersByTimeAsync(1_000);
       expect(f.service.activeCount()).toBe(0);
       await vi.waitFor(() => { expect(f.fake.calls.dispose).toBe(1); });
@@ -546,14 +560,14 @@ describe("PiSessionService one-shot runtime release", () => {
       else dialogId = f.dialogs.open({ sessionId: ref.id, kind: "confirm", title: "Continue?", runScoped: false }).dialogId;
       f.prompt.resolve();
       await run.completion;
-      await vi.runOnlyPendingTimersAsync();
+      await vi.advanceTimersByTimeAsync(10);
       expect(f.service.activeCount()).toBe(1);
       expect(f.fake.calls.dispose).toBe(0);
 
       if (reason === "queued-work") f.fake.session.pendingMessageCount = 0;
       else if (dialogId !== undefined) f.dialogs.answer(ref.id, dialogId, true);
       f.fake.emit({ type: "agent_settled" });
-      await vi.runOnlyPendingTimersAsync();
+      await vi.advanceTimersByTimeAsync(10);
       expect(f.service.activeCount()).toBe(0);
       await vi.waitFor(() => { expect(f.fake.calls.dispose).toBe(1); });
     } finally { f.prompt.resolve(); await f.service.dispose(); }
@@ -568,7 +582,7 @@ describe("PiSessionService one-shot runtime release", () => {
       await run.completion;
       f.fake.emit({ type: "message_start", message: { role: "user" } });
       f.fake.emit({ type: "agent_settled" });
-      await vi.runOnlyPendingTimersAsync();
+      await vi.advanceTimersByTimeAsync(10);
       expect(f.service.activeCount()).toBe(1);
       expect(f.fake.calls.dispose).toBe(0);
     } finally { f.prompt.resolve(); await f.service.dispose(); }
@@ -590,7 +604,7 @@ describe("PiSessionService one-shot runtime release", () => {
       f.fake.emit({ type: "agent_settled" });
       f.prompt.resolve();
       await run.completion;
-      await vi.runOnlyPendingTimersAsync();
+      await vi.advanceTimersByTimeAsync(10);
       await vi.waitFor(() => { expect(archive).toHaveBeenCalledOnce(); });
       expect(f.service.activeCount()).toBe(0);
       await vi.waitFor(() => { expect(f.fake.calls.dispose).toBe(1); });

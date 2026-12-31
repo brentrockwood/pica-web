@@ -118,7 +118,7 @@ it("releases a one-shot run's runtime and its stdio MCP process after completion
     };
     const hub = new CapturingSessionEventHub();
     service = new PiSessionService(hub, {
-      agentDir, modelRuntime, createAgentRuntime, heartbeatIntervalMs: 60_000, oneShotReleaseGraceMs: 0,
+      agentDir, modelRuntime, createAgentRuntime, heartbeatIntervalMs: 100, oneShotReleaseGraceMs: 0,
       sessionManager: createPiSessionManagerGateway({ agentDir, env: { PI_CODING_AGENT_SESSION_DIR: sessionDir } }),
       unreadStore: new SessionUnreadStore({ createCatalogId: () => "catalog-test" }),
     });

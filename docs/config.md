@@ -726,7 +726,9 @@ The key is edited directly in the global config file. Restart the session daemon
 
 ### Idle session runtime eviction
 
-To free memory and stop session-owned MCP processes on always-on machines, set `sessionIdleEvictionMs` in the machine config file. For example, `21600000` is six hours. The value is a non-negative integer in milliseconds; `0` (the default) keeps runtime eviction off. `PI_WEB_SESSION_IDLE_EVICTION_MS` overrides the file value.
+To free memory and stop session-owned MCP processes on always-on machines, set `sessionIdleEvictionMs` in the machine config file. For example, `21600000` is six hours. The value is a non-negative integer in milliseconds; `0` (the default) disables eviction for interactive sessions. `PI_WEB_SESSION_IDLE_EVICTION_MS` overrides the file value.
+
+This fork uses separate idle timeouts for automated work, even when interactive eviction is disabled. A plugin one-shot run becomes eligible after one idle minute following its initial turn. A finished tracked subsession becomes eligible after ten idle minutes. If you send a follow-up yourself, the runtime follows the interactive setting instead.
 
 PI WEB closes eligible idle runtimes without archiving or deleting conversations. The next time you open the session or send it a message, the daemon loads it again. Sessions stay hosted while they are being viewed, have running or queued work, cannot be reopened from disk, or have pending runtime-only state such as an extension dialog or undismissed notifications. The daemon checks again periodically when a session stays idle.
 

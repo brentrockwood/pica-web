@@ -12,10 +12,10 @@ describe("PiSessionService", () => {
   describe("spawnSubsession", () => {
     afterEach(() => { vi.useRealTimers(); });
 
-    function subsessionService(decision: SpawnTargetDecision, heartbeatIntervalMs = 60_000, childIds = ["child-1"], options: { subsessionIdleReleaseMs?: number; childFileDirectory?: string } = {}) {
+    function subsessionService(decision: SpawnTargetDecision, heartbeatIntervalMs = 60_000, childIds = ["child-1"], options: { subsessionIdleReleaseMs?: number; persisted?: boolean } = {}) {
       const parent = fakeRuntime("parent-1", { sessionFile: "/tmp/parent-1.jsonl" });
       const children = childIds.map((childId) => fakeRuntime(childId, {
-        sessionFile: join(options.childFileDirectory ?? "/tmp", `${childId}.jsonl`),
+        sessionFile: join("/tmp", `${childId}.jsonl`),
         sessionManager: fakeSessionManager("/workspace"),
       }));
       const child = children[0];
@@ -45,7 +45,7 @@ describe("PiSessionService", () => {
         agentDir: TEST_AGENT_DIR,
       modelRuntime: testModelRuntime,
         createAgentRuntime,
-        sessionManager: sessionGateway([]),
+        sessionManager: sessionGateway(options.persisted === true ? childIds.map((id) => ({ ...sessionRecord(id), path: join("/tmp", `${id}.jsonl`) })) : []),
         archiveStore,
         spawnTargets: { resolveSpawnTarget: () => Promise.resolve(decision) },
         heartbeatIntervalMs,
@@ -1132,16 +1132,16 @@ describe("PiSessionService", () => {
     });
 
     describe("idle runtime release", () => {
-      let directory: string;
-      afterEach(async () => { await rm(directory, { recursive: true, force: true }); });
-
-      async function finishedChild(options: { persisted?: boolean } = {}) {
-        directory = await mkdtemp(join(tmpdir(), "pi-web-subsession-release-"));
-        const fixture = subsessionService({ allowed: true, cwd: "/workspace" }, 5, ["child-1"], { subsessionIdleReleaseMs: 40, childFileDirectory: directory });
-        if (options.persisted !== false) await writeFile(join(directory, "child-1.jsonl"), "");
+      async function finishedChild(options: { persisted?: boolean; failed?: boolean } = {}) {
+        vi.useFakeTimers();
+        const fixture = subsessionService({ allowed: true, cwd: "/workspace" }, 5, ["child-1"], {
+          subsessionIdleReleaseMs: 40, persisted: options.persisted !== false,
+        });
+        if (options.failed === true) fixture.child.session.prompt = () => Promise.reject(new Error("No model selected"));
         await fixture.service.start("/workspace");
         await fixture.service.spawnSubsession({ spawningCwd: "/workspace", parentSessionId: "parent-1", parentSessionFile: "/tmp/parent-1.jsonl", prompt: "go" });
-        fixture.child.emit({ type: "message_start", message: { role: "user" } }); // the spawn prompt
+        if (options.failed === true) await vi.advanceTimersByTimeAsync(5);
+        else fixture.child.emit({ type: "message_start", message: { role: "user" } }); // the spawn prompt
         return fixture;
       }
       function runTurn(child: ReturnType<typeof fakeRuntime>) {
@@ -1150,13 +1150,15 @@ describe("PiSessionService", () => {
         child.session.isStreaming = false;
         child.emit({ type: "agent_settled" });
       }
-      const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
       it("releases a finished child's runtime after the idle grace period and leaves the parent hosted", async () => {
         const { parent, child, service } = await finishedChild();
         runTurn(child);
-        await vi.waitFor(() => { expect(parent.calls.sendCustomMessage).toHaveLength(1); });
-        await vi.waitFor(() => { expect(child.calls.dispose).toBe(1); });
+        await vi.advanceTimersByTimeAsync(35);
+        expect(parent.calls.sendCustomMessage).toHaveLength(1);
+        expect(child.calls.dispose).toBe(0);
+        await vi.advanceTimersByTimeAsync(50);
+        expect(child.calls.dispose).toBe(1);
         expect(service.activeCount()).toBe(1);
         expect(parent.calls.dispose).toBe(0);
         await expect(service.listSubsessions("parent-1")).resolves.toMatchObject([{ sessionId: "child-1" }]);
@@ -1167,28 +1169,29 @@ describe("PiSessionService", () => {
         const { child, service } = await finishedChild();
         child.session.isStreaming = true;
         child.emit({ type: "agent_start" });
-        await pause(120);
+        await vi.advanceTimersByTimeAsync(120);
         expect(child.calls.dispose).toBe(0);
         child.session.isStreaming = false;
         child.emit({ type: "agent_settled" });
-        await vi.waitFor(() => { expect(child.calls.dispose).toBe(1); });
+        await vi.advanceTimersByTimeAsync(50);
+        expect(child.calls.dispose).toBe(1);
         await service.dispose();
       });
 
-      it("keeps a child hosted after a person types into it", async () => {
-        const { child, service } = await finishedChild();
+      it.each([false, true])("keeps a child hosted after a person types into it (failed spawn: %s)", async (failed) => {
+        const { child, service } = await finishedChild({ failed });
         child.emit({ type: "message_start", message: { role: "user" } }); // a person follows up
         runTurn(child);
-        await pause(120);
+        await vi.advanceTimersByTimeAsync(120);
         expect(child.calls.dispose).toBe(0);
         expect(service.activeCount()).toBe(2);
         await service.dispose();
       });
 
-      it("keeps a child hosted when its transcript is not on disk to reopen", async () => {
+      it("keeps a child hosted when the gateway cannot find its transcript", async () => {
         const { child, service } = await finishedChild({ persisted: false });
         runTurn(child);
-        await pause(120);
+        await vi.advanceTimersByTimeAsync(120);
         expect(child.calls.dispose).toBe(0);
         await service.dispose();
       });
