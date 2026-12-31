@@ -286,7 +286,7 @@ it.each(["approved", "revise", "cancel", "skipped", "unanswered", "prose", "edit
         // The draft is still present and unchanged, but the failed attempt used its approval.
         const retry = await planRelayWorktree((path, args) => git(path, ...args), cwd, name);
         expect(retry.form.context).toBe(form.context);
-        expect(() => requireWorktreeApproval(origin.sessionManager.getBranch(), retry)).toThrow("Dispatch requires");
+        expect(() => { requireWorktreeApproval(origin.sessionManager.getBranch(), retry); }).toThrow("Dispatch requires");
       } else {
         await expect(realpath(target)).rejects.toMatchObject({ code: "ENOENT" });
       }
