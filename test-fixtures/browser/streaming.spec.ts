@@ -34,3 +34,38 @@ test("streaming prose advances without replacing completed code controls", async
   expect(result.preservedControls).toBe(true);
   await expect(formatted.locator(".enhanced-content")).toContainText(" streamed".repeat(30));
 });
+
+test("wheel reading stays put as an assistant reply grows and gains its saved identity", async ({ page }) => {
+  await page.goto("/overlays.html");
+  await expect(page.locator("body")).toHaveAttribute("data-ready", "true");
+  const chat = page.locator("chat-view");
+  const pane = chat.locator(".chat");
+  const gap = () => pane.evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop);
+  const reply = async (text: string, saved = false) => {
+    await chat.evaluate((view: ChatView, input) => {
+      view.messages = [{ role: "assistant", ...(input.saved ? { entryId: "saved" } : {}),
+        parts: [{ type: "text", text: input.text }] }];
+    }, { text, saved });
+    await expect(chat.locator(".enhanced-content p").last()).toHaveText(text.split("\n\n").at(-1) ?? "");
+  };
+  let text = Array.from({ length: 60 }, (_, index) => `Paragraph ${String(index)} with **formatted** prose.`).join("\n\n");
+  const marker = chat.locator(".enhanced-content p").nth(49);
+  const offset = () => marker.evaluate((element) => element.getBoundingClientRect().top);
+  await reply(text + "\n\nInitial");
+  await expect.poll(gap).toBeLessThan(2);
+  await pane.hover();
+  await page.mouse.wheel(0, -200);
+  await expect.poll(gap).toBeGreaterThan(190);
+  await expect(marker).toBeInViewport();
+  const reading = await offset();
+  text += "\n\nInitial";
+  for (const chunk of ["More", "Still streaming", "Finished"]) {
+    text += "\n\n" + chunk;
+    await reply(text, chunk === "Finished");
+    expect(Math.abs(await offset() - reading)).toBeLessThanOrEqual(1);
+  }
+  await page.mouse.wheel(0, 2000);
+  await expect.poll(gap).toBeLessThan(2);
+  await reply(text + "\n\nAfter returning to the bottom", true);
+  await expect.poll(gap).toBeLessThan(2);
+});
