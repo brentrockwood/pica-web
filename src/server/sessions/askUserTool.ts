@@ -108,7 +108,6 @@ export function createAskUserToolDefinition(options: AskUserRequestOptions = {})
     promptSnippet: "ask_user: request answers, decisions, or approvals; ends the run, answers return as a follow-up",
     promptGuidelines: [
       "Use ask_user for answers, decisions, and approvals. Group related questions in one call.",
-      "Put material the user must review before answering, such as a proposal, draft, or plan, in ask_user's context field, not in reply text. A one-line lead-in is enough.",
       "Call ask_user alone and last; it marks the session as needing attention and ends the run.",
       "Answers return as a follow-up message identifying unanswered questions.",
     ],
