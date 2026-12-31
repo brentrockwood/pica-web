@@ -1177,6 +1177,7 @@ describe("PiSessionService", () => {
         await vi.advanceTimersByTimeAsync(50);
         expect(service.activeCount()).toBe(1);
         await vi.waitFor(() => { expect(child.calls.dispose).toBe(1); });
+        await service.dispose();
       });
 
       it.each([false, true])("keeps a child hosted after a person types into it (failed spawn: %s)", async (failed) => {
