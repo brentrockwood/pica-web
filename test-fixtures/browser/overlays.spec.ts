@@ -230,23 +230,27 @@ test("chat tables wrap prose and long tokens within the available width", async 
       if (!(element instanceof HTMLElement)) throw new Error("Missing conversation element");
       element.style.width = `${String(width)}px`;
     }, width);
-    const geometry = await table.evaluate((element) => {
-      const wrapper = element.parentElement;
-      const cells = [...element.querySelectorAll("th, td")];
-      const [status, description] = cells;
-      if (!wrapper || !status || !description) throw new Error("Missing table cells or wrapper");
-      return {
-        width: element.getBoundingClientRect().width,
-        available: wrapper.clientWidth,
-        overflow: wrapper.scrollWidth - wrapper.clientWidth,
-        cellOverflow: cells.some((cell) => cell.scrollWidth > cell.clientWidth + 1),
-        statusWidth: status.getBoundingClientRect().width,
-        descriptionWidth: description.getBoundingClientRect().width,
-      };
-    });
-    expect(geometry.width).toBeLessThanOrEqual(geometry.available + 1);
-    expect(geometry.overflow).toBeLessThanOrEqual(1);
-    expect(geometry.cellOverflow).toBe(false);
-    expect(geometry.descriptionWidth).toBeGreaterThan(geometry.statusWidth);
+    // Resizing can briefly leave both header cells at zero width.
+    await expect(async () => {
+      const geometry = await table.evaluate((element) => {
+        const wrapper = element.parentElement;
+        const cells = [...element.querySelectorAll("th, td")];
+        const [status, description] = cells;
+        if (!wrapper || !status || !description) throw new Error("Missing table cells or wrapper");
+        return {
+          width: element.getBoundingClientRect().width,
+          available: wrapper.clientWidth,
+          overflow: wrapper.scrollWidth - wrapper.clientWidth,
+          cellOverflow: cells.some((cell) => cell.scrollWidth > cell.clientWidth + 1),
+          statusWidth: status.getBoundingClientRect().width,
+          descriptionWidth: description.getBoundingClientRect().width,
+        };
+      });
+      expect(geometry.width).toBeLessThanOrEqual(geometry.available + 1);
+      expect(geometry.overflow).toBeLessThanOrEqual(1);
+      expect(geometry.cellOverflow).toBe(false);
+      expect(geometry.statusWidth).toBeGreaterThan(0);
+      expect(geometry.descriptionWidth).toBeGreaterThan(geometry.statusWidth);
+    }).toPass({ timeout: 2_000 });
   }
 });
