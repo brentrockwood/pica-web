@@ -1158,8 +1158,9 @@ describe("PiSessionService", () => {
         expect(parent.calls.sendCustomMessage).toHaveLength(1);
         expect(child.calls.dispose).toBe(0);
         await vi.advanceTimersByTimeAsync(50);
-        expect(child.calls.dispose).toBe(1);
         expect(service.activeCount()).toBe(1);
+        // The fake clock drives eviction, not the filesystem work before disposal.
+        await vi.waitFor(() => { expect(child.calls.dispose).toBe(1); });
         expect(parent.calls.dispose).toBe(0);
         await expect(service.listSubsessions("parent-1")).resolves.toMatchObject([{ sessionId: "child-1" }]);
         await service.dispose();
@@ -1174,8 +1175,8 @@ describe("PiSessionService", () => {
         child.session.isStreaming = false;
         child.emit({ type: "agent_settled" });
         await vi.advanceTimersByTimeAsync(50);
-        expect(child.calls.dispose).toBe(1);
-        await service.dispose();
+        expect(service.activeCount()).toBe(1);
+        await vi.waitFor(() => { expect(child.calls.dispose).toBe(1); });
       });
 
       it.each([false, true])("keeps a child hosted after a person types into it (failed spawn: %s)", async (failed) => {
