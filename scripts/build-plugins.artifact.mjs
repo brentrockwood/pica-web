@@ -239,7 +239,9 @@ describe("plugin delivery artifacts", () => {
     const enabled = new PiWebPluginCatalog({ roots: [], packageProvider,
       configProvider: () => ({ plugins: { "private-input": { enabled: true } } }),
     });
-    expect((await enabled.snapshot()).plugins).toContainEqual(expect.objectContaining({ id: "private-input", enabled: true }));
+    const privateInput = (await enabled.snapshot()).plugins.find(({ id }) => id === "private-input");
+    expect(privateInput?.enabled).toBe(true);
+    expect(privateInput?.localDirectory).toBeUndefined();
     const browserEntry = await readFile(join(source, "browser", "pi-web-plugin.js"), "utf8");
     expect(moduleSpecifiers(browserEntry)).toEqual([]);
     expect((await readdir(join(source, "browser"))).sort()).toEqual(["pi-web-plugin.js", "pi-web-plugin.licenses.md"]);

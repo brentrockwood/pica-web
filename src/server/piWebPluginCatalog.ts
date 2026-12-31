@@ -10,7 +10,8 @@ import { isPiWebBundledPluginId, isPiWebPluginId, isReservedPiWebPluginId } from
 import { REQUIRED_TERMINAL_PLUGIN_ID } from "../shared/requiredTerminalPlugin.js";
 import type { PiWebThemeMetadata, PiWebThemePairMetadata } from "../shared/themeCatalog.js";
 import { parseThemeMetadata } from "./themeMetadata.js";
-import { KNOWN_AUTO_INSTALLABLE_PI_PACKAGES, resolveShippedPiPackagePath } from "./knownAutoInstallPiPackages.js";
+import { resolveShippedPiPackagePath } from "./knownAutoInstallPiPackages.js";
+import { KNOWN_PI_PACKAGES } from "./knownPiPackages.js";
 
 export interface ConfiguredPiPackage {
   source: string;
@@ -367,8 +368,8 @@ async function isLocalPackageDirectory(source: string, canonicalRoot: string | u
   const path = source.trim();
   if (canonicalRoot === undefined || /\.(?:tgz|tar(?:\.gz)?)\/?$/iu.test(path)) return false;
   if (/^[a-z][\w+.-]*:/iu.test(path) && !path.startsWith("file:") && !win32.isAbsolute(path)) return false;
-  // The host provisions these release packages with a directory path too.
-  for (const known of KNOWN_AUTO_INSTALLABLE_PI_PACKAGES) {
+  // Both automatic and optional release packages install from shipped directories.
+  for (const known of KNOWN_PI_PACKAGES) {
     const shippedRoot = resolveShippedPiPackagePath(known);
     if (canonicalRoot === shippedRoot || canonicalRoot === await realpath(shippedRoot).catch(() => undefined)) return false;
   }
