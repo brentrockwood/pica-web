@@ -227,9 +227,9 @@ function renderMessageTimestamp(context: TranscriptRenderContext, message: ChatL
   return timestamp === undefined ? nothing : html`<time class="msg-timestamp" datetime=${message.meta?.timestamp ?? nothing}>${timestamp}</time>`;
 }
 
-function renderTranscriptMarkdown(context: TranscriptRenderContext, text: string, intentKey: string): TemplateResult {
+function renderTranscriptMarkdown(context: TranscriptRenderContext, text: string, intentKey: string, provisionalReply = false): TemplateResult {
   return html`<formatted-text class="part" .imagesEnabled=${context.behaviors.loadImages} .codeBlocks=${context.behaviors.codeBlocks}
-    .intentKey=${intentKey} .contentRendering=${context.contentRendering} .machineId=${context.machineId}
+    .provisionalReply=${provisionalReply} .intentKey=${intentKey} .contentRendering=${context.contentRendering} .machineId=${context.machineId}
     .workspaceContext=${context.workspaceContext} .text=${text}></formatted-text>`;
 }
 
@@ -258,7 +258,7 @@ export function renderPart(context: TranscriptRenderContext, part: ChatPart, mes
       }
       if (part.presentation !== undefined && part.presentation.kind !== "bash" && part.presentation.kind !== "liveShell") return html`<div class="part generated-text" dir="auto">${text}</div>`;
       if (message.role === "bash") return html`<pre class="part shell-output">${text}</pre>`;
-      return renderTranscriptMarkdown(context, text, intentKey);
+      return renderTranscriptMarkdown(context, text, intentKey, message.role === "assistant" && message.entryId === undefined);
     }
     if (part.type === "skillInvocation") {
       const key = `skill:${intentKey}`;

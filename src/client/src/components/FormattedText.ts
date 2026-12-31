@@ -24,6 +24,7 @@ export class FormattedText extends LitElement {
   }
 
   @property() text = "";
+  @property({ attribute: false }) provisionalReply = false;
   @property() intentKey: string | undefined;
   @property({ type: Boolean }) imagesEnabled = true;
   @property({ attribute: false }) codeBlocks: CodeBlockPolicy = DEFAULT_CODE_BLOCK_POLICY;
@@ -50,8 +51,11 @@ export class FormattedText extends LitElement {
     this.phase = "markdown";
     this.parsed = undefined;
     // Retain stable source controls and completed previews while prose streams.
-    // New identities/replacements must never show the previous content.
-    this.replacing = !this.text.startsWith(this.displayedText) || changes.has("intentKey") || changes.has("machineId") || changes.has("workspaceContext");
+    // ChatRenderKeys retains this reply when it gains an entry ID. Switching
+    // to raw Markdown in between would move a reader inside the reply.
+    const finalizing = changes.get("provisionalReply") === true && !this.provisionalReply;
+    this.replacing = !this.text.startsWith(this.displayedText) || (changes.has("intentKey") && !finalizing)
+      || changes.has("machineId") || changes.has("workspaceContext");
     // Initial source conversion can change wrapping dramatically. Ordinary
     // streaming appends must not drag a reader toward the growing message tail.
     this.preserveDeferredLayout = this.content === undefined || this.replacing || !changes.has("text");
